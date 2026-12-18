@@ -1,0 +1,43 @@
+From d3dc3124bb4f0ef2dbf7dbbe6d398e845bdef8b7 Mon Sep 17 00:00:00 2001
+From: d4rksp4rt4n <207895001+d4rksp4rt4n@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 00:32:46 -0300
+Subject: [PATCH] kernel: invalidate GPU state for new physical allocations
+
+When a title frees physical memory and the GPU (running behind the CPU)
+uploads part of it before the title allocates it again,
+EnableAccessCallbacks skips the free pages, so the range is marked valid
+with no write watch. The title's writes into the new allocation then go
+unseen and textures built there use the old bytes (Onechanbara Z Kagura:
+Saaya as player 1 drawn with Kagura's hair and face textures).
+
+Invalidate the range for every physical memory listener after
+AllocPhysical.
+---
+ src/kernel/memory.cpp | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/src/kernel/memory.cpp b/src/kernel/memory.cpp
+index 73c3af8..0834ae6 100644
+--- a/src/kernel/memory.cpp
++++ b/src/kernel/memory.cpp
+@@ -740,6 +740,17 @@ u32 GuestAddressSpace::AllocPhysical(u32 size, u32 page_size, u32 protect, u32 m
+                         protect, true, &base_address)) {
+     return 0;
+   }
++  // The GPU may have uploaded this range while it was free: EnableAccessCallbacks skips pages
++  // without access, so the range stayed valid with no write watch, and the title's writes to the
++  // new allocation would go unseen (stale textures). Invalidate it for every listener.
++  {
++    std::lock_guard lock(watch_mutex_);
++    const u32 physical_address = heap->GetPhysicalAddress(base_address);
++    for (const auto& invalidation_callback : physical_memory_invalidation_callbacks_) {
++      invalidation_callback->first(invalidation_callback->second, physical_address, adjusted_size,
++                                   true);
++    }
++  }
+   return base_address;
+ }
+ 
+-- 
+2.56.0.windows.2
+

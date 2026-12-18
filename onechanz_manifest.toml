@@ -1,0 +1,21 @@
+[project]
+name = "onechanz"
+sdk_version = "0.13.1"
+game_root = "../Game/GAME"
+hook_sources = ["src"]
+
+[entrypoint]
+file_path = "../Game/GAME/default.xex"
+out_directory_path = "generated/default"
+includes = []
+
+[vector_math]
+vmaddfp = "exact"
+vnmsubfp = "exact"
+vmsum3fp128 = "exact"
+vmsum4fp128 = "exact"
+vrefp = "exact"
+vrsqrtefp = "exact"
+vexptefp = "exact"
+fres = "exact"
+frsqrte = "exact"
