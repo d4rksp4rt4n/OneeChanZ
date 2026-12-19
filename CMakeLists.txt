@@ -23,7 +23,7 @@ add_library(onechanz_common OBJECT ${ONECHANZ_HOST_SOURCES})
 rexglue_setup_host_library(onechanz_common)
 
 if (WIN32)
-  add_executable(onechanz WIN32 src/main.cpp)
+  add_executable(onechanz WIN32 src/main.cpp src/onechanz.rc)
 else ()
   add_executable(onechanz src/main.cpp)
 endif ()

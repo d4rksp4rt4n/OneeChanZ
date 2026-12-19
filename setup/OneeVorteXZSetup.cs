@@ -1,7 +1,7 @@
 // OneeVorteXZ setup: builds the port on the player's own PC, from their own disc. The port can't be
 // shared as an exe (the recompiled code is a translation of the game), so this sets up what the
-// build needs and runs it: Git and Visual Studio 2026 with the C++ tools and Clang (installed with
-// winget when missing), the OneeVorteXZ source, the patched ReXGlue SDK (build-sdk.ps1), the game
+// build needs and runs it: a portable toolchain (get-toolchain.ps1, built in) and the Visual C++
+// runtime, the OneeVorteXZ source, the patched ReXGlue SDK (build-sdk.ps1), the game
 // files from the disc image (rexglue vfs dump), the game build (build.ps1) and the options in
 // onechanz.toml. Built by build.bat with the .NET Framework 4 C# compiler that ships with Windows.
 using System;
@@ -11,6 +11,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -67,16 +68,29 @@ class Toggle : CheckBox
     }
 }
 
+// A flat button whose text stays readable when disabled: WinForms greys it into the dark background.
+class FlatButton : Button
+{
+    public bool Primary;
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (Enabled) { base.OnPaint(e); return; }
+        var r = new Rectangle(0, 0, Width - 1, Height - 1);
+        e.Graphics.Clear(Parent.BackColor);
+        using (var b = new SolidBrush(Primary ? Color.FromArgb(84, 32, 42) : Setup.Card)) e.Graphics.FillRectangle(b, r);
+        using (var p = new Pen(Primary ? Color.FromArgb(84, 32, 42) : Color.FromArgb(60, 50, 64))) e.Graphics.DrawRectangle(p, r);
+        TextRenderer.DrawText(e.Graphics, Text, Font, r, Setup.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+    }
+}
+
 class Setup : Form
 {
-    public const string Version = "1.1";
+    public const string Version = "1.2";
     // TODO(user): this repo does not exist yet; set the real URL. Setup art in setup\art is still the old game's.
     const string RepoUrl = "https://github.com/d4rksp4rt4n/OneeVorteXZ.git";
     // SHA-1 of the supported default.xex after its header (the header differs between dumps).
     const string XexImageSha1 = "82FD2AA3EDAB7E49D515031A1D5C4E8357C9D8EB";
-    static readonly string[] VsComponents = {
-        "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "Microsoft.VisualStudio.Component.VC.Llvm.Clang",
-        "Microsoft.VisualStudio.Component.VC.CMake.Project", "Microsoft.VisualStudio.Component.Windows11SDK.26100" };
+    const string MsLicense = "https://go.microsoft.com/fwlink/?LinkId=2086102";
     const long NeededBytes = 20L << 30;  // disc files, SDK and game builds
 
     public static readonly Color Bg = Color.FromArgb(24, 20, 27), Card = Color.FromArgb(36, 31, 40),
@@ -87,6 +101,7 @@ class Setup : Form
     // Run from the source's setup folder, the root is the folder above the source.
     string root, repo;
     readonly bool inRepo;
+    string Toolchain { get { return Path.Combine(root, @"tools\toolchain"); } }
     string Sdk { get { return Path.Combine(root, @"tools\rexglue-src\out\install\win-amd64\bin\rexglue.exe"); } }
     string Xex { get { return Path.Combine(root, "default.xex"); } }
     string Media { get { return Path.Combine(root, "Sys"); } }  // marker folder of the game data
@@ -97,14 +112,14 @@ class Setup : Form
     readonly Label tools = new Label(), source = new Label(), sdk = new Label(), game = new Label(), build = new Label();
     readonly RadioButton[] scale = { new RadioButton(), new RadioButton(), new RadioButton() };
     readonly ComboBox filter = new ComboBox();
-    readonly Toggle mips = new Toggle(), vsync = new Toggle(), fullscreen = new Toggle(), keyboard = new Toggle();
+    readonly Toggle mips = new Toggle(), vsync = new Toggle(), fullscreen = new Toggle(), keyboard = new Toggle(), launcher = new Toggle();
     readonly TextBox dlcBox = new TextBox();
     readonly ListBox dlcList = new ListBox();
-    readonly Button installDlc = new Button();
+    readonly FlatButton installDlc = new FlatButton();
     const int HeaderHeight = 176;
     static readonly Image Banner = LoadImage("banner.jpg"), Logo = LoadImage("logo.png");
-    readonly Button installTools = new Button(), runSetup = new Button(), play = new Button(), browseRoot = new Button();
-    readonly LinkLabel gameLauncher = new LinkLabel();
+    readonly FlatButton installTools = new FlatButton(), runSetup = new FlatButton(), play = new FlatButton(), browseRoot = new FlatButton();
+    readonly LinkLabel gameLauncher = new LinkLabel(), shortcut = new LinkLabel();
     volatile bool busy;
 
     [STAThread]
@@ -122,7 +137,7 @@ class Setup : Form
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(720, 887);
+        ClientSize = new Size(720, 941);
 
         var header = new Panel { Location = Point.Empty, Size = new Size(720, HeaderHeight) };
         header.Paint += (s, e) => PaintHeader(e.Graphics, header.ClientRectangle);
@@ -147,7 +162,7 @@ class Setup : Form
 
         y = Section("Game", 18, y, 684);
         Place(isoBox, 18, y, 590);
-        var browseIso = new Button(); Place(browseIso, 616, y - 1, 86); browseIso.Text = "Browse..."; Style(browseIso, false);
+        var browseIso = new FlatButton(); Place(browseIso, 616, y - 1, 86); browseIso.Text = "Browse..."; Style(browseIso, false);
         browseIso.Click += delegate { PickIso(); };
         y += 30;
         y = Status(game, y);
@@ -165,10 +180,19 @@ class Setup : Form
             scale[i].Text = names[i]; scale[i].AutoSize = true; scale[i].ForeColor = Fg;
             scale[i].Location = new Point(18 + 76 * i, y); Controls.Add(scale[i]);
         }
-        Controls.Add(new Label { Text = "render", ForeColor = Dim, AutoSize = true, Location = new Point(250, y + 2) });
+        Controls.Add(new Label { Text = "resolution", ForeColor = Dim, AutoSize = true, Location = new Point(250, y + 2) });
         y += 30;
         filter.DropDownStyle = ComboBoxStyle.DropDownList; filter.FlatStyle = FlatStyle.Flat;
         filter.BackColor = Card; filter.ForeColor = Fg;
+        filter.DrawMode = DrawMode.OwnerDrawFixed;  // the system draws a white box otherwise
+        filter.DrawItem += (s, e) =>
+        {
+            if (e.Index < 0) return;
+            bool hot = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
+            using (var b = new SolidBrush(hot ? Color.FromArgb(52, 46, 58) : Card)) e.Graphics.FillRectangle(b, e.Bounds);
+            TextRenderer.DrawText(e.Graphics, filter.Items[e.Index].ToString(), filter.Font, e.Bounds, Fg,
+                                  TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+        };
         filter.Items.AddRange(new object[] { "Game default", "Off", "1x", "2x", "4x", "8x", "16x" });
         Place(filter, 18, y, 120);
         Controls.Add(new Label { Text = "texture filtering", ForeColor = Dim, AutoSize = true, Location = new Point(146, y + 3) });
@@ -177,11 +201,12 @@ class Setup : Form
         keyboard.Text = "Keyboard as controller"; Place(keyboard, 18, y, 330); y += 27;
         vsync.Text = "VSync"; Place(vsync, 18, y, 330); y += 27;
         fullscreen.Text = "Fullscreen"; Place(fullscreen, 18, y, 330); y += 27;
+        launcher.Text = "Game launcher at startup (Shift shows it)"; Place(launcher, 18, y, 330); y += 27;
         int bottom = y;
 
         y = Section("DLC", x2, top, w2);
         Place(dlcBox, x2, y, w2 - 94);
-        var browseDlc = new Button(); Place(browseDlc, x2 + w2 - 86, y - 1, 86); browseDlc.Text = "Browse..."; Style(browseDlc, false);
+        var browseDlc = new FlatButton(); Place(browseDlc, x2 + w2 - 86, y - 1, 86); browseDlc.Text = "Browse..."; Style(browseDlc, false);
         browseDlc.Click += delegate { PickDlc(); };
         dlcBox.Leave += delegate { ScanDlc(); };
         y += 30;
@@ -199,8 +224,12 @@ class Setup : Form
         play.Click += delegate { Play(); };
         gameLauncher.Text = "Game launcher"; gameLauncher.AutoSize = true; gameLauncher.LinkColor = Fg;
         gameLauncher.ActiveLinkColor = Accent; gameLauncher.Location = new Point(312, y + 8);
-        gameLauncher.LinkClicked += delegate { Launch(""); };
+        gameLauncher.LinkClicked += delegate { Launch("--launcher"); };
         Controls.Add(gameLauncher);
+        shortcut.Text = "Desktop shortcut"; shortcut.AutoSize = true; shortcut.LinkColor = Fg;
+        shortcut.ActiveLinkColor = Accent; shortcut.Location = new Point(430, y + 8);
+        shortcut.LinkClicked += delegate { MakeShortcut(); };
+        Controls.Add(shortcut);
         y += 46;
 
         log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical; log.WordWrap = true;
@@ -262,7 +291,7 @@ class Setup : Form
         if (Logo != null)
         {
             int h = r.Height + 30, w = h * Logo.Width / Logo.Height;
-            g.DrawImage(Logo, new Rectangle(r.Right - w + 4, r.Y - 22, w, h));
+            g.DrawImage(Logo, new Rectangle(r.Right - w - 70, r.Y - 22, w, h));  // in from the edge
         }
     }
     int Status(Label l, int y)
@@ -277,6 +306,8 @@ class Setup : Form
     }
     static void Style(Button b, bool primary)
     {
+        var fb = b as FlatButton;
+        if (fb != null) fb.Primary = primary;
         b.FlatStyle = FlatStyle.Flat; b.Height = 27; b.Cursor = Cursors.Hand;
         b.BackColor = primary ? Accent : Card; b.ForeColor = Fg;
         b.FlatAppearance.BorderColor = primary ? Accent : Color.FromArgb(76, 68, 82);
@@ -319,27 +350,30 @@ class Setup : Form
         }
         return null;
     }
-    static string Git()
+    // The toolchain's Git, or one that is installed.
+    string Git()
     {
+        string own = Path.Combine(Toolchain, @"git\cmd\git.exe");
+        if (File.Exists(own)) return own;
         string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         return FindOnPath("git.exe", Path.Combine(pf, @"Git\cmd"));
     }
-    static string VsWhere()
+    // get-toolchain.ps1 marks each part it finished.
+    bool ToolchainReady()
     {
-        string p = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft Visual Studio\Installer\vswhere.exe");
-        return File.Exists(p) ? p : null;
+        return new[] { "llvm", "xwin", "cmake", "ninja", "git", "python", "msvc" }.All(d => File.Exists(Path.Combine(Toolchain, d, ".done")));
     }
-    // The newest Visual Studio 2026 or later, with every component the build needs when `complete`.
-    static string FindVs(bool complete)
+    // The game needs the Visual C++ runtime at least as new as the one it's built with.
+    static bool RuntimeReady()
     {
-        string vw = VsWhere();
-        if (vw == null) return null;
-        string args = "-latest -products * -version [18.0, -property installationPath";
-        if (complete) args += " -requires " + string.Join(" ", VsComponents);
-        string output;
-        if (RunCapture(vw, args, out output) != 0) return null;
-        string path = output.Split('\n').Select(s => s.Trim()).FirstOrDefault(s => s.Length > 0);
-        return path != null && Directory.Exists(path) ? path : null;
+        try
+        {
+            string dll = Path.Combine(Environment.SystemDirectory, "msvcp140_atomic_wait.dll");
+            if (!File.Exists(dll)) return false;
+            var v = FileVersionInfo.GetVersionInfo(dll);
+            return v.FileMajorPart > 14 || v.FileMajorPart == 14 && v.FileMinorPart >= 52;
+        }
+        catch { return false; }
     }
 
     bool GameReady() { return File.Exists(Xex) && Directory.Exists(Media) && XexSupported(Xex); }
@@ -360,9 +394,9 @@ class Setup : Form
     // Updates the checklist and buttons (UI thread).
     void Refresh2()
     {
-        bool git = Git() != null, vs = FindVs(true) != null;
-        Mark(tools, git && vs, git && vs ? "Git and Visual Studio 2026 with C++ and Clang are installed"
-             : "Missing: " + string.Join(", ", new[] { git ? null : "Git", vs ? null : "Visual Studio 2026 with C++ and Clang" }.Where(s => s != null)));
+        bool tc = ToolchainReady(), rt = RuntimeReady(), tools_ok = tc && rt;
+        Mark(tools, tools_ok, tools_ok ? "Build tools ready (" + Toolchain + ")"
+             : "Missing: " + string.Join(", ", new[] { tc ? null : "build tools (about 1.6 GB, no administrator rights)", rt ? null : "Visual C++ runtime" }.Where(s => s != null)));
         bool game_ok = GameReady();
         Mark(game, game_ok, game_ok ? "Game files ready (" + root + @"\default.xex, Sys, ...)"
              : "Game files: choose your disc image above; it is checked and extracted when you set up");
@@ -372,9 +406,9 @@ class Setup : Form
         Mark(sdk, sdk_ok, sdk_ok ? "ReXGlue SDK built" : "ReXGlue SDK: built when you set up (first time, about 10 minutes)");
         bool built = File.Exists(GameExe);
         Mark(build, built, built ? "Game built: " + GameExe : "Game: built when you set up (first time, 10 to 30 minutes)");
-        installTools.Enabled = !busy && !(git && vs);
+        installTools.Enabled = !busy && !tools_ok;
         runSetup.Enabled = !busy;
-        play.Enabled = gameLauncher.Enabled = !busy && built && game_ok;
+        play.Enabled = gameLauncher.Enabled = shortcut.Enabled = !busy && built && game_ok;
         browseRoot.Enabled = !busy && !inRepo;
         installDlc.Enabled = !busy && built && File.Exists(Sdk) && packages.Any(k => k.State == DlcState.New);
     }
@@ -405,17 +439,6 @@ class Setup : Form
         });
         t.IsBackground = true;
         t.Start();
-    }
-
-    static int RunCapture(string file, string args, out string output)
-    {
-        var psi = new ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
-        using (var p = Process.Start(psi))
-        {
-            output = p.StandardOutput.ReadToEnd();
-            p.WaitForExit();
-            return p.ExitCode;
-        }
     }
 
     // Runs a console program, its output going to the log; returns its exit code.
@@ -461,36 +484,35 @@ class Setup : Form
     // ---- steps ----
     bool InstallTools()
     {
-        if (FindOnPath("winget.exe", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps")) == null)
+        if (!ToolchainReady())
         {
-            Log("winget isn't available. Install \"App Installer\" from the Microsoft Store, or install Git and Visual Studio Build Tools 2026 yourself.");
-            return false;
+            bool accepted = false;
+            Invoke(new Action(() => accepted = MessageBox.Show(this,
+                "The build tools include Microsoft's C++ runtime libraries and Windows SDK, which are downloaded from Microsoft " +
+                "and come under its license:\n\n" + MsLicense + "\n\nDo you accept it?", "Microsoft license",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes));
+            if (!accepted) { Log("The build tools need Microsoft's license accepted."); return false; }
+            // The script that fetches the toolchain is built into the setup; from <root>\tools it fills <root>\tools\toolchain.
+            string script = Path.Combine(root, @"tools\get-toolchain.ps1");
+            Directory.CreateDirectory(Path.GetDirectoryName(script));
+            using (var st = typeof(Setup).Assembly.GetManifestResourceStream("get-toolchain.ps1"))
+            using (var f = File.Create(script)) st.CopyTo(f);
+            Log("Downloading the build tools (about 1.6 GB)...");
+            if (Run("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -AcceptMicrosoftLicense", root) != 0 || !ToolchainReady())
+                return false;
         }
-        const string Agree = " --exact --source winget --accept-package-agreements --accept-source-agreements";
-        if (Git() == null)
+        if (!RuntimeReady())
         {
-            Log("Installing Git...");
-            if (Run("winget", "install --id Git.Git" + Agree, root) != 0 && Git() == null) return false;
-        }
-        if (FindVs(true) == null)
-        {
-            string adds = string.Join(" ", VsComponents.Select(c => "--add " + c));
-            string existing = FindVs(false);
-            if (existing != null)
+            Log("Installing the Visual C++ runtime...");
+            string redist = Path.Combine(Path.GetTempPath(), "vc_redist.x64.exe");
+            try
             {
-                Log("Adding the C++ tools and Clang to " + existing + "...");
-                string installer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft Visual Studio\Installer\setup.exe");
-                int code = RunElevated(installer, "modify --installPath \"" + existing + "\" " + adds + " --passive --norestart");
-                if (code != 0 && code != 3010) { Log("The Visual Studio Installer stopped (" + code + ")."); return false; }
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+                using (var w = new WebClient()) w.DownloadFile("https://aka.ms/vc14/vc_redist.x64.exe", redist);
             }
-            else
-            {
-                Log("Installing Visual Studio Build Tools 2026 (several GB, it takes a while)...");
-                int code = Run("winget", "install --id Microsoft.VisualStudio.BuildTools" + Agree +
-                               " --override \"--wait --passive --norestart --add Microsoft.VisualStudio.Workload.VCTools " + adds + "\"", root);
-                if (code != 0 && FindVs(true) == null) { Log("winget stopped (" + code + ")."); return false; }
-            }
-            if (FindVs(true) == null) { Log("Visual Studio still lacks a component; a restart of Windows may be needed."); return false; }
+            catch (Exception e) { Log("Couldn't download it: " + e.Message); return false; }
+            int code = RunElevated(redist, "/install /passive /norestart");
+            if (code != 0 && code != 3010 && code != 1638) { Log("The Visual C++ runtime installer stopped (" + code + ")."); return false; }
         }
         Log("Build tools are ready.");
         return true;
@@ -498,7 +520,7 @@ class Setup : Form
 
     bool SetUp()
     {
-        if (Git() == null || FindVs(true) == null) { Log("Install the build tools first (Install tools)."); return false; }
+        if (!ToolchainReady() || !RuntimeReady()) { Log("Install the build tools first (Install tools)."); return false; }
         Directory.CreateDirectory(root);
         var drive = new DriveInfo(Path.GetPathRoot(root));
         if (!File.Exists(GameExe) && drive.AvailableFreeSpace < NeededBytes)
@@ -708,6 +730,7 @@ class Setup : Form
         vsync.Checked = Get(lines, "gpu", "vsync") != "false";
         fullscreen.Checked = Get(lines, "ui", "fullscreen") != "false";
         keyboard.Checked = Get(lines, "hid", "mnk_mode") == "true";
+        launcher.Checked = Get(lines, "onechanz", "show_launcher") != "false";
     }
     // Writes the options; returns an error message or null.
     string SaveOptions()
@@ -726,6 +749,7 @@ class Setup : Form
             Set(lines, "gpu.xenos", "generate_missing_mips", mips.Checked ? "true" : "false");
             Set(lines, "ui", "fullscreen", fullscreen.Checked ? "true" : "false");
             Set(lines, "hid", "mnk_mode", keyboard.Checked ? "true" : "false");
+            Set(lines, "onechanz", "show_launcher", launcher.Checked ? "true" : "false");
             Set(lines, "title", "game_root", "'" + root.Replace('\\', '/') + "'");
             File.WriteAllLines(ConfigFile, lines, new UTF8Encoding(false));
             return null;
@@ -785,6 +809,27 @@ class Setup : Form
         string error = SaveOptions();
         if (error != null) { Log(error); return; }
         Launch("--play");
+    }
+    // OneeVorteXZ.lnk on the desktop: the game with its launcher, with the game's icon.
+    void MakeShortcut()
+    {
+        string error = SaveOptions();
+        if (error != null) { Log(error); return; }
+        try
+        {
+            string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "OneeVorteXZ.lnk");
+            object shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+            object link = shell.GetType().InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
+            Action<string, object> set = (name, value) =>
+                link.GetType().InvokeMember(name, System.Reflection.BindingFlags.SetProperty, null, link, new[] { value });
+            set("TargetPath", GameExe);
+            set("WorkingDirectory", Path.GetDirectoryName(GameExe));
+            set("IconLocation", GameExe + ",0");
+            set("Description", "Onechanbara Z Kagura (OneeVorteXZ)");
+            link.GetType().InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, link, null);
+            Log("Shortcut created: " + lnk);
+        }
+        catch (Exception e) { Log("Couldn't create the shortcut: " + e.Message); }
     }
     void Launch(string args)
     {

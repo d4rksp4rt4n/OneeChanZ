@@ -4,7 +4,11 @@
 #include <utility>
 
 #include <rex/app/title_app.h>
+#include <rex/platform.h>
 #include <rex/settings_registry.h>
+#if REX_PLATFORM_WIN32
+#include <windows.h>  // GetAsyncKeyState
+#endif
 
 #include "generated/default/onechanz_init.h"
 #include "launcher.h"
@@ -14,7 +18,7 @@ class OnechanZApp : public rex::app::TitleApp {
  public:
   OnechanZApp() : TitleApp("onechanz", kPPCImageConfig) {}
 
-  bool skip_launcher = false;
+  bool skip_launcher = false, force_launcher = false;
 
  protected:
   // Defaults for a fresh folder with no config file; onechanz.toml overrides each one.
@@ -46,17 +50,25 @@ class OnechanZApp : public rex::app::TitleApp {
 
   rex::Result<void> OnAction(const rex::CLIActionHit& hit) override {
     if (hit.action.name == "play") skip_launcher = true;
+    if (hit.action.name == "launcher") force_launcher = true;
     return {};
   }
 
  private:
-  static constexpr std::array<rex::CLIAction, 1> kActions = {
-      REX_CLI_ACTION(play, "Skips the launcher and starts the game.")};
+  static constexpr std::array<rex::CLIAction, 2> kActions = {
+      REX_CLI_ACTION(play, "Skips the launcher and starts the game."),
+      REX_CLI_ACTION(launcher, "Opens the launcher even when it is turned off.")};
 };
 
 int OnechanZMain(OnechanZApp& app, const rex::CLIArgList& args) {
   if (app.Init(args) && !rex::app::IsShutdownRequested()) {
-    if (app.skip_launcher || onechanz::RunLauncher(app)) {
+    // onechanz.show_launcher off skips it too, unless --launcher or Shift held at startup.
+    bool show = !app.skip_launcher && onechanz::Settings().show_launcher.Get();
+#if REX_PLATFORM_WIN32
+    show |= (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+#endif
+    show |= app.force_launcher;
+    if (!show || onechanz::RunLauncher(app)) {
       if (app.LaunchTitle()) app.Run();
     } else if (!rex::app::IsShutdownRequested()) {
       rex::app::RequestShutdown(0);
