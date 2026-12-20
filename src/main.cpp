@@ -1,9 +1,15 @@
 ﻿// onechanz - ReXGlue Recompiled Project
 
 #include <array>
+#include <cstring>
+#include <fstream>
+#include <iterator>
 #include <utility>
+#include <vector>
 
 #include <rex/app/title_app.h>
+#include <rex/kernel/title_paths.h>
+#include <rex/kernel/title_runtime.h>
 #include <rex/platform.h>
 #include <rex/settings_registry.h>
 #if REX_PLATFORM_WIN32
@@ -43,6 +49,30 @@ class OnechanZApp : public rex::app::TitleApp {
     if (auto r = onechanz::RegisterSettings(settings); !r) return r;
     for (const auto& [name, value] : kDefaults)
       if (auto r = settings.SetText(rex::SettingLayer::kTitle, name, value); !r) return r;
+    return {};
+  }
+
+  // Optional text patch for strings baked into the executable: game\Sys\exe_text.bin, records of
+  // [u32 BE guest address][u32 BE length][original bytes][new bytes]. A record whose original bytes
+  // don't match (other game version) is skipped. No file, no change.
+  rex::Result<void> OnTitleLaunch(rex::kernel::TitleRuntime& title) override {
+    std::ifstream f(title.GetTitlePaths().game_root.Get() / "Sys" / "exe_text.bin", std::ios::binary);
+    std::vector<uint8_t> d((std::istreambuf_iterator<char>(f)), {});
+    auto be = [&](size_t p) { return uint32_t(d[p]) << 24 | d[p + 1] << 16 | d[p + 2] << 8 | d[p + 3]; };
+    for (size_t p = 0; p + 8 <= d.size();) {
+      uint32_t addr = be(p), len = be(p + 4);
+      if (len > 0x10000 || p + 8 + 2 * size_t(len) > d.size() || addr < 0x82000000u) break;
+      uint8_t* host = title.GetMembase().TranslateVirtual(addr);
+      if (std::memcmp(host, &d[p + 8], len) == 0) {
+#if REX_PLATFORM_WIN32
+        DWORD old;
+        VirtualProtect(host, len, PAGE_READWRITE, &old);
+        std::memcpy(host, &d[p + 8 + len], len);
+        VirtualProtect(host, len, old, &old);
+#endif
+      }
+      p += 8 + 2 * size_t(len);
+    }
     return {};
   }
 
