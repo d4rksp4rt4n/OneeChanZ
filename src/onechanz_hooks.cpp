@@ -131,3 +131,80 @@ REX_MIDASM_HOOK(TextMeasureWidth, (PPCContext& c)) {
   c.f0.f64 = std::max(widest, line);
 }
 REX_MIDASM_AT(TextMeasureWidth, 0x82578CF4, before, ctx);
+
+// The other text path: sub_8257A440 -> sub_82579E90 draws Shift-JIS runs, and also whole strings for
+// some screens (the in-game item menu, sub_822F74E8), where sub_82579AA0 swaps Latin characters for
+// their full-width glyphs (32-texel cells, font pages f8140/f8240). Same idea with that font: offset
+// each quad from its cell in sub_82578FA8, which other drawers share, so only inside sub_82579E90.
+namespace {
+constexpr Ink kWideInk[] = {  // characters 33..126 as drawn full-width; {0, 0}: no glyph (a space)
+    {9, 25}, {0, 0}, {4, 28}, {3, 23}, {0, 0}, {4, 30}, {10, 21}, {17, 27}, {7, 17}, {7, 25}, {2, 30}, {2, 6},
+    {1, 31}, {4, 9}, {1, 31}, {6, 28}, {8, 19}, {6, 28}, {5, 26}, {4, 28}, {5, 27}, {5, 27}, {3, 26}, {4, 28},
+    {5, 27}, {13, 17}, {13, 17}, {2, 29}, {2, 30}, {3, 30}, {6, 27}, {2, 30}, {2, 28}, {5, 28}, {5, 27}, {5, 29},
+    {7, 27}, {6, 25}, {3, 27}, {6, 28}, {14, 16}, {4, 24}, {5, 26}, {6, 26}, {2, 30}, {6, 28}, {3, 29}, {7, 29},
+    {1, 27}, {5, 27}, {4, 28}, {3, 29}, {5, 27}, {4, 30}, {1, 31}, {2, 28}, {3, 29}, {4, 28}, {19, 29}, {4, 28},
+    {3, 13}, {11, 23}, {1, 31}, {0, 0}, {6, 25}, {6, 25}, {6, 24}, {5, 24}, {6, 26}, {10, 23}, {7, 25}, {7, 25},
+    {14, 18}, {9, 19}, {10, 27}, {15, 17}, {3, 31}, {8, 26}, {7, 27}, {7, 26}, {7, 25}, {12, 26}, {7, 26}, {10, 23},
+    {8, 26}, {7, 27}, {1, 31}, {6, 26}, {6, 26}, {7, 26}, {21, 27}, {15, 17}, {5, 11}, {0, 0},
+};
+static_assert(std::size(kWideInk) == 127 - 33);
+constexpr float kWideCell = 32, kWideGap = 4, kWideSpace = 12;
+// Latin letters are drawn this much smaller than the full-width cell (the font's Latin is large,
+// and boxes sized for Japanese overflow), centered on the line.
+constexpr float kWideLatinScale = 0.8f;
+thread_local float wide_left[256][256];
+thread_local float wide_scale[256][256];
+thread_local float wide_pen[256];
+thread_local bool wide_active;
+}  // namespace
+
+REX_MIDASM_HOOK(WideTextBegin, ()) { wide_active = true; }
+REX_MIDASM_AT(WideTextBegin, 0x82579E90, before);
+REX_MIDASM_HOOK(WideTextEnd, ()) { wide_active = false; }
+REX_MIDASM_AT(WideTextEnd, 0x8257A0D0, before);
+
+// sub_82579E90, per character (at r29) after sub_82579AA0 typed it (r3: 1 newline, 2 Latin, 3 space
+// or no glyph, 6 Shift-JIS, 7 full-width space); it becomes column r28 of row r27.
+REX_MIDASM_HOOK(WideLayoutChar, (u32 type, u32 row, u32 col, u8* text)) {
+  if (type == 1) return;
+  row &= 0xff, col &= 0xff;
+  if (col == 0) wide_pen[row] = 0;
+  float left = 0, advance = kWideCell, scale = 1;
+  if (type == 2 || type == 3) {
+    const u32 ch = text[0];
+    const Ink ink = ch > 32 && ch < 127 ? kWideInk[ch - 33] : Ink{0, 0};
+    scale = kWideLatinScale;
+    if (ink.right) left = ink.left, advance = ink.right - ink.left + kWideGap;
+    else advance = kWideSpace;
+  }
+  wide_left[row][col] = wide_pen[row] - left * scale;  // where the scaled cell starts
+  wide_scale[row][col] = scale;
+  wide_pen[row] += advance * scale;
+}
+REX_MIDASM_AT(WideLayoutChar, 0x82579F44, before, r3, r27, r28, r29);
+
+// sub_82578FA8, each quad corner: x (f0, a cell edge: column * 32 times scale f31) before it is
+// stored, then y (f0, row * 32 times scale f30).
+REX_MIDASM_HOOK(WideGlyphX, (PPCContext& c, u8* entry)) {
+  if (!wide_active || !Proportional() || c.f31.f64 == 0) return;
+  const u32 col = entry[0], row = entry[1];
+  const double edge = c.f0.f64 / c.f31.f64 - col * kWideCell;  // 0 or 32
+  c.f0.f64 = float((wide_left[row][col] + edge * wide_scale[row][col]) * c.f31.f64);
+}
+REX_MIDASM_AT(WideGlyphX, 0x825791C8, before, ctx, r30);
+REX_MIDASM_HOOK(WideGlyphY, (PPCContext& c, u8* entry)) {
+  if (!wide_active || !Proportional() || c.f30.f64 == 0) return;
+  const u32 col = entry[0], row = entry[1];
+  const double edge = c.f0.f64 / c.f30.f64 - row * kWideCell - kWideCell / 2;  // -16 or 16
+  c.f0.f64 = float((row * kWideCell + kWideCell / 2 + edge * wide_scale[row][col]) * c.f30.f64);
+}
+REX_MIDASM_AT(WideGlyphY, 0x82579200, before, ctx, r30);
+
+// sub_82579BE0 (via sub_8257A388), the twin of sub_82579E90 the in-game item menu draws with; its
+// batches go through sub_82579320 to the same quad builder.
+REX_MIDASM_HOOK(WideTextBegin2, ()) { wide_active = true; }
+REX_MIDASM_AT(WideTextBegin2, 0x82579BE0, before);
+REX_MIDASM_HOOK(WideTextEnd2, ()) { wide_active = false; }
+REX_MIDASM_AT(WideTextEnd2, 0x82579DFC, before);
+REX_MIDASM_AT(WideLayoutChar, 0x82579C88, before, r3, r27, r28, r29);
+
