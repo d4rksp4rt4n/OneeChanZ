@@ -105,9 +105,10 @@ REX_MIDASM_HOOK(TextGlyphX, (PPCContext& c, u8* entry)) {
 REX_MIDASM_AT(TextGlyphX, 0x825799A4, before, ctx, r30);
 
 // sub_8257A6E0, after a Latin run (r31 bytes) that a Shift-JIS run follows on the same line: the
-// game moves the pen 16 per byte next; make the sum the run's proportional width.
+// game moves the pen 16 per byte next; make the sum the run's proportional width. The run is empty
+// when a line starts with Shift-JIS (an indent), and run_width is then still an earlier line's.
 REX_MIDASM_HOOK(TextRunAdvance, (PPCContext& c, u32 bytes)) {
-  if (Proportional()) c.f31.f64 = float(c.f31.f64 + run_width - bytes * kCell);
+  if (Proportional() && bytes) c.f31.f64 = float(c.f31.f64 + run_width - bytes * kCell);
 }
 REX_MIDASM_AT(TextRunAdvance, 0x8257A910, before, ctx, r31);
 
