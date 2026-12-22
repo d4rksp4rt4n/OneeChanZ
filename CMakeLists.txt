@@ -37,7 +37,8 @@ endif ()
 
 rexglue_setup_target(onechanz)
 target_link_libraries(onechanz PRIVATE onechanz_common onechanz_mspack)
-# The translation, next to the exe.
+# The translation, next to the exe. The link depends on it, so an update that only changes it is copied too.
+set_property(TARGET onechanz APPEND PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/translation/english.bin")
 add_custom_command(TARGET onechanz POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
                    "${CMAKE_SOURCE_DIR}/translation/english.bin" "$<TARGET_FILE_DIR:onechanz>/english.bin")
 if (WIN32)
