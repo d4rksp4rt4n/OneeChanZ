@@ -46,9 +46,11 @@ using rex::u32;
 using rex::u64;
 
 // SHA-1 of the image data of the default.xex the code was recompiled from (Onechanbara Z Kagura,
-// base executable 0.0.0.3, no title update applied), everything after the header. Any other revision would run
+// base executable 0.0.0.3), everything after the header. Any other revision would run
 // mismatched code. The header is left out: copies of the same disc can differ there.
 constexpr const char* kXexImageSha1 = "82FD2AA3EDAB7E49D515031A1D5C4E8357C9D8EB";
+// default.xexp of the title update (0.0.2.3), applied to it when recompiling and at runtime.
+constexpr const char* kUpdateSha1 = "27681C6906E19ED2A3E3038F14669D3D59E64DC4";
 constexpr u32 kTitleId = 0x445007F4;
 // No DLC bundle package in this game: an empty name matches nothing.
 constexpr const char* kBundlePackage = "";
@@ -93,7 +95,7 @@ bool GameDataReady(const fs::path& root) {
   std::error_code ec;
   if (root.empty() || !fs::is_directory(root / "Sys", ec)) return false;
   const auto xex = ReadAll(root / "default.xex");
-  return IsSupportedXex(xex);
+  return IsSupportedXex(xex) && Sha1Hex(ReadAll(root / "default.xexp")) == kUpdateSha1;
 }
 
 fs::path ExeDir() {
@@ -494,6 +496,8 @@ class LauncherDialog final : public rex::ui::DialogBase {
       Status(kGood, ("Ready: " + Utf8(game_root_)).c_str());
     else
       Status(kWarn, "Not installed: choose your disc image (.iso) and press Install.");
+    if (!game_ready_ && !game_job_.busy && !game_root_.empty())
+      ImGui::TextColored(kDim, "The title update (default.xexp, 0.0.2.3) has to be next to default.xex: the setup installs it.");
     ImGui::BeginDisabled(busy);
     const char* install = game_ready_ ? "Reinstall" : "Install";
     ImGui::SetNextItemWidth(FieldWidth({"Browse##iso", install}));
@@ -648,6 +652,9 @@ class LauncherDialog final : public rex::ui::DialogBase {
 
   void PollJobs() {
     if (game_job_.TakeFinished() && game_job_.ok) {
+      std::error_code ec;  // the disc doesn't have the title update: keep the one already there
+      fs::copy_file(game_root_ / "default.xexp", install_dest_ / "default.xexp",
+                    fs::copy_options::overwrite_existing, ec);
       if (Set("title.game_root", Utf8(install_dest_)) && SaveConfig()) {
         game_root_ = install_dest_;
         game_ready_ = GameDataReady(game_root_);

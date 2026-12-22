@@ -109,9 +109,11 @@ class NavButton : Button
 
 class Setup : Form
 {
-    public const string Version = "1.2";
+    public const string Version = "1.0";
     const string RepoUrl = "https://github.com/d4rksp4rt4n/OneeChanZ.git";
     // SHA-1 of the supported default.xex after its header (the header differs between dumps).
+    // SHA-1 of default.xexp in the title update (0.0.2.3) the port is built for.
+    const string UpdateSha1 = "27681C6906E19ED2A3E3038F14669D3D59E64DC4";
     const string XexImageSha1 = "82FD2AA3EDAB7E49D515031A1D5C4E8357C9D8EB";
     const string MsLicense = "https://go.microsoft.com/fwlink/?LinkId=2086102";
     const long NeededBytes = 20L << 30;  // disc files, SDK and game builds
@@ -120,19 +122,21 @@ class Setup : Form
         Fg = Color.FromArgb(234, 228, 238), Dim = Color.FromArgb(150, 142, 158), Accent = Color.FromArgb(196, 30, 46),
         Good = Color.FromArgb(110, 200, 120);
 
-    // Where things go: <root>\OneeChanZ (source), <root>\tools (SDK), <root>\game files (game).
+    // Where things go: <root>\OneeChanZ (source), <root>\tools (SDK), <root>\Game\GAME (game).
     // Run from the source's setup folder, the root is the folder above the source.
     string root, repo;
     readonly bool inRepo;
     string Toolchain { get { return Path.Combine(root, @"tools\toolchain"); } }
     string Sdk { get { return Path.Combine(root, @"tools\rexglue-src\out\install\win-amd64\bin\rexglue.exe"); } }
-    string Xex { get { return Path.Combine(root, "default.xex"); } }
-    string Media { get { return Path.Combine(root, "Sys"); } }  // marker folder of the game data
+    string GameDir { get { return Path.Combine(root, @"Game\GAME"); } }  // where onechanz_manifest.toml looks for it
+    string Xex { get { return Path.Combine(GameDir, "default.xex"); } }
+    string UpdateFile { get { return Path.Combine(GameDir, "default.xexp"); } }
+    string Media { get { return Path.Combine(GameDir, "Sys"); } }  // marker folder of the game data
     string GameExe { get { return Path.Combine(repo, @"out\build\win-amd64\RelWithDebInfo\onechanz.exe"); } }
     string ConfigFile { get { return Path.Combine(Path.GetDirectoryName(GameExe), "onechanz.toml"); } }
 
-    readonly TextBox rootBox = new TextBox(), isoBox = new TextBox(), log = new TextBox();
-    readonly Label tools = new Label(), source = new Label(), sdk = new Label(), game = new Label(), build = new Label();
+    readonly TextBox rootBox = new TextBox(), isoBox = new TextBox(), updateBox = new TextBox(), log = new TextBox();
+    readonly Label tools = new Label(), source = new Label(), sdk = new Label(), game = new Label(), titleUpdate = new Label(), build = new Label();
     readonly RadioButton[] scale = { new RadioButton(), new RadioButton(), new RadioButton() };
     readonly ComboBox filter = new ComboBox(), upscale = new ComboBox(), sharp = new ComboBox(), aa = new ComboBox();
     int fsrSharp = 90, casSharp = 0;  // percent; the combo shows the one of the chosen upscaler
@@ -231,12 +235,18 @@ class Setup : Form
         installTools.Click += delegate { Start(InstallTools); };
         tools.AutoSize = false; tools.Location = new Point(M + 140, y + 4); tools.Size = new Size(CW - 140, 22); page.Controls.Add(tools);
         y += 40;
-        y = Section("Game", M, y, CW);
+        y = Section("Game disc image (.iso)", M, y, CW);
         Place(isoBox, M, y, CW - 102);
         var browseIso = new FlatButton(); Place(browseIso, M + CW - 94, y - 1, 94); browseIso.Text = "Browse..."; Style(browseIso, false);
         browseIso.Click += delegate { PickIso(); };
-        y += 32;
+        y += 40;
+        y = Section("Title update (TU_..., version 0.0.2.3)", M, y, CW);
+        Place(updateBox, M, y, CW - 102);
+        var browseUpdate = new FlatButton(); Place(browseUpdate, M + CW - 94, y - 1, 94); browseUpdate.Text = "Browse..."; Style(browseUpdate, false);
+        browseUpdate.Click += delegate { PickUpdate(); };
+        y += 34;
         y = Status(game, y);
+        y = Status(titleUpdate, y);
         y = Status(source, y);
         y = Status(sdk, y);
         y = Status(build, y);
@@ -532,6 +542,12 @@ class Setup : Form
             if (d.ShowDialog(this) == DialogResult.OK) isoBox.Text = d.FileName;
     }
 
+    void PickUpdate()
+    {
+        using (var d = new OpenFileDialog { Filter = "All files (*.*)|*.*", Title = "The game's title update (a file named TU_...)" })
+            if (d.ShowDialog(this) == DialogResult.OK) updateBox.Text = d.FileName;
+    }
+
     static string FindOnPath(string exe, params string[] extra)
     {
         var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Concat(extra);
@@ -568,7 +584,17 @@ class Setup : Form
         catch { return false; }
     }
 
-    bool GameReady() { return File.Exists(Xex) && Directory.Exists(Media) && XexSupported(Xex); }
+    bool GameReady() { return DiscReady() && IsUpdate(UpdateFile); }
+    bool DiscReady() { return File.Exists(Xex) && Directory.Exists(Media) && XexSupported(Xex); }
+    static bool IsUpdate(string path)
+    {
+        try
+        {
+            using (var f = File.OpenRead(path)) using (var sha = SHA1.Create())
+                return f.Length < 1 << 24 && BitConverter.ToString(sha.ComputeHash(f)).Replace("-", "") == UpdateSha1;
+        }
+        catch { return false; }
+    }
     static bool XexSupported(string path)
     {
         try
@@ -589,9 +615,10 @@ class Setup : Form
         bool tc = ToolchainReady(), rt = RuntimeReady(), tools_ok = tc && rt;
         Mark(tools, tools_ok, tools_ok ? "Build tools ready (" + Toolchain + ")"
              : "Missing: " + string.Join(", ", new[] { tc ? null : "build tools (about 1.6 GB, no administrator rights)", rt ? null : "Visual C++ runtime" }.Where(s => s != null)));
-        bool game_ok = GameReady();
-        Mark(game, game_ok, game_ok ? "Game files ready (" + root + @"\default.xex, Sys, ...)"
+        bool game_ok = DiscReady(), update_ok = IsUpdate(UpdateFile);
+        Mark(game, game_ok, game_ok ? "Game files ready (" + GameDir + ")"
              : "Game files: choose your disc image above; it is checked and extracted when you set up");
+        Mark(titleUpdate, update_ok, update_ok ? "Title update ready" : "Title update: choose the TU_... file above; the port needs it");
         bool src = File.Exists(Path.Combine(repo, "onechanz_manifest.toml"));
         Mark(source, src, src ? "Source: " + repo : "Source: downloaded when you set up");
         bool sdk_ok = File.Exists(Sdk);
@@ -739,6 +766,12 @@ class Setup : Form
         if (!File.Exists(GameExe) && drive.AvailableFreeSpace < NeededBytes)
             Log("Warning: " + drive.Name + " has " + (drive.AvailableFreeSpace >> 30) + " GB free; the setup needs about 20 GB.");
 
+        // Both files are needed; ask before the long steps.
+        string iso = null, update = null;
+        Invoke(new Action(() => { iso = isoBox.Text.Trim(); update = updateBox.Text.Trim(); }));
+        if (!DiscReady() && !File.Exists(iso)) { Log("Choose your disc image (.iso) on the Setup page."); return false; }
+        if (!IsUpdate(UpdateFile) && !File.Exists(update)) { Log("Choose the title update (a file named TU_...) on the Setup page."); return false; }
+
         // Source
         if (!File.Exists(Path.Combine(repo, "onechanz_manifest.toml")))
         {
@@ -761,7 +794,8 @@ class Setup : Form
         }
 
         // Game files
-        if (!GameReady() && !ExtractGame()) return false;
+        if (!DiscReady() && !ExtractGame(iso)) return false;
+        if (!IsUpdate(UpdateFile) && !ExtractUpdate(update)) return false;
 
         // Game
         Log("Building the game...");
@@ -775,11 +809,25 @@ class Setup : Form
         return true;
     }
 
-    bool ExtractGame()
+    // The title update package holds default.xexp, which goes next to default.xex.
+    bool ExtractUpdate(string package)
     {
-        string iso = null;
-        Invoke(new Action(() => iso = isoBox.Text.Trim()));
-        if (string.IsNullOrEmpty(iso) || !File.Exists(iso)) { Log("Choose your disc image (.iso) under Game."); return false; }
+        string temp = Path.Combine(root, "_update"), file = package;
+        if (!IsUpdate(package))
+        {
+            if (Directory.Exists(temp)) Directory.Delete(temp, true);
+            Log("Extracting the title update...");
+            if (Run(Sdk, "vfs dump \"" + package + "\" \"" + temp + "\"", root) != 0) { Log("Couldn't read " + package + "."); return false; }
+            file = Path.Combine(temp, "default.xexp");
+        }
+        bool ok = IsUpdate(file);
+        if (ok) File.Copy(file, UpdateFile, true);
+        else Log("That isn't the title update the port needs (Onechanbara Z Kagura, version 0.0.2.3).");
+        if (Directory.Exists(temp)) Directory.Delete(temp, true);
+        return ok;
+    }
+    bool ExtractGame(string iso)
+    {
         string temp = Path.Combine(root, "_disc");
         if (Directory.Exists(temp)) Directory.Delete(temp, true);
         Log("Extracting the disc image...");
@@ -789,15 +837,16 @@ class Setup : Form
         { Log("That image has no default.xex and Sys folder: is it the game disc?"); Directory.Delete(temp, true); return false; }
         if (!XexSupported(xex))
         { Log("This disc isn't the supported release (Onechanbara Z Kagura, Xbox 360, title 445007F4)."); Directory.Delete(temp, true); return false; }
+        Directory.CreateDirectory(GameDir);
         File.Copy(xex, Xex, true);
         foreach (var e in Directory.GetFileSystemEntries(temp))
         {
             string n = Path.GetFileName(e);
             if (n == "default.xex" || n.StartsWith("$SystemUpdate", StringComparison.OrdinalIgnoreCase)) continue;
-            if (Directory.Exists(e)) MoveTree(e, Path.Combine(root, n)); else File.Copy(e, Path.Combine(root, n), true);
+            if (Directory.Exists(e)) MoveTree(e, Path.Combine(GameDir, n)); else File.Copy(e, Path.Combine(GameDir, n), true);
         }
         Directory.Delete(temp, true);
-        Log("Game files are in " + root + ".");
+        Log("Game files are in " + GameDir + ".");
         return true;
     }
     static void MoveTree(string from, string to)
@@ -981,7 +1030,7 @@ class Setup : Form
             Set(lines, "onechanz", "proportional_text", spacing.Checked ? "true" : "false");
             Set(lines, "hid", "mnk_mode", keyboard.Checked ? "true" : "false");
             Set(lines, "onechanz", "show_launcher", launcher.Checked ? "true" : "false");
-            Set(lines, "title", "game_root", "'" + root.Replace('\\', '/') + "'");
+            Set(lines, "title", "game_root", "'" + GameDir.Replace('\\', '/') + "'");
             File.WriteAllLines(ConfigFile, lines, new UTF8Encoding(false));
             return null;
         }

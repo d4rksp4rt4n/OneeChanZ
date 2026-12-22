@@ -11,9 +11,11 @@ no game data and no generated code (`generated/` is git-ignored; never commit or
 - Your own copy of the game: the disc image (`.iso`), or its files already extracted (`default.xex`, `Sys\`, `Menu\`, ...; `$SystemUpdate` is not needed).
 - Optional: your DLC packages in a folder named `445007F4` or containing `dlc`.
 
-Built for the title update (version 0.0.2.3): extract `default.xexp` from the TU package with
-`rexglue vfs dump <TU file> <folder>` and put it next to `default.xex` *before* running codegen. ReXGlue applies it
-both when recompiling and at runtime, so the two must match: with the patch present at codegen, keep it in the game folder.
+- The game's title update, version 0.0.2.3 (a file named `TU_...`). The port is built for it and doesn't work without it.
+
+The setup installs both. For a manual build, extract `default.xexp` from the title update with
+`rexglue vfs dump <TU file> <folder>` and put it next to `default.xex` in `..\Game\GAME` *before* running `build.ps1`:
+ReXGlue applies it both when recompiling and at runtime.
 
 ## Setup
 Build `setup\OneeChanZSetup.exe` with `setup\build.bat` (or take it from Releases), put it in an empty folder and run it.
