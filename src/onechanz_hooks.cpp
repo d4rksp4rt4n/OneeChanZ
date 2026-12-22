@@ -208,3 +208,21 @@ REX_MIDASM_HOOK(WideTextEnd2, ()) { wide_active = false; }
 REX_MIDASM_AT(WideTextEnd2, 0x82579DFC, before);
 REX_MIDASM_AT(WideLayoutChar, 0x82579C88, before, r3, r27, r28, r29);
 
+
+// Worker tasks (character physics, among others): the thread loop sub_8238A168 waits for the task's
+// request event (task + 4), clears its done event (task + 12), works, then sets it again. The main
+// thread signals a request and later waits for done, but done stays set from the previous request
+// until the worker has woken up. The console's worker wakes at once on its own hardware thread; a
+// host thread can take longer, and then the wait passes early and the game reads characters in the
+// middle of their physics: the ground check lifts them 98 units for some 60 us, so they jump, land
+// and stretch while standing still. Clear done before each request (r3: the request event).
+REX_MIDASM_HOOK(TaskClearDone, (PPCContext& c, void* r3)) {
+  PPCContext call = c;  // the request's own registers stay as they are
+  call.r3.u64 = c.r3.u32 + 8;
+  sub_825801A8(call, static_cast<u8*>(r3) - c.r3.u32);
+}
+REX_MIDASM_AT(TaskClearDone, 0x822F4100, before, ctx, r3);
+REX_MIDASM_AT(TaskClearDone, 0x82337EBC, before, ctx, r3);
+REX_MIDASM_AT(TaskClearDone, 0x8234FE44, before, ctx, r3);
+REX_MIDASM_AT(TaskClearDone, 0x8234FE9C, before, ctx, r3);
+REX_MIDASM_AT(TaskClearDone, 0x8234FF04, before, ctx, r3);

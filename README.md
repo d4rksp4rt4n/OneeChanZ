@@ -105,6 +105,9 @@ changed.
 - `patches\0006`, also from OneeVorteX, skips render target transfers under rectangles a draw fully overwrites
   (`gpu.xenos.skip_transfers_under_overwriting_rectangles`, on by default). It lowers GPU time and only works with
   `gpu.xenos.async_shader_compilation = false`, the default here.
+- Characters no longer jump, land or stretch while standing still. The game waits for its physics thread on a flag that
+  could still be set from the previous frame, so it sometimes read characters in the middle of their ground check;
+  `TaskClearDone` in `src\onechanz_hooks.cpp` clears the flag before each request.
 - Not done: shadow resolution (the shadow map scales with `gpu.resolution_scale_*`, but its base size is the game's).
 - The old port's other game hooks (QUIT menu, proportional text, DLC scan skip, timer/movie workarounds) are not ported.
 
