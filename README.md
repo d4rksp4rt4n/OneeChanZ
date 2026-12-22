@@ -1,16 +1,64 @@
 # OneeChanZ
 
-A native PC port of the Xbox 360 game *Onechanbara Z Kagura* (title ID `445007F4`), made with the
-[ReXGlue](https://github.com/rexglue/rexglue-sdk) static recompiler. Early state: it boots and plays;
-see *Status*. The game's code is recompiled on your PC from your own copy, so this repository holds
-no game data and no generated code (`generated/` is git-ignored; never commit or share it, or anything from the disc or DLC).
+A native PC port of the Xbox 360 game *Onechanbara Z Kagura* (title ID `445007F4`), built by statically
+recompiling the game's executable with the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk), and
+playable in English.
+
+This repository holds only the port's own code and the translation. It contains no game code: you need your
+own copy of the game. The C++ that ReXGlue generates from `default.xex` is a translation of the game
+and is git-ignored (`generated/`); never commit or share it, or anything from the disc or the DLC.
+
+## Features & Improvements
+
+OneeChanZ improves the original Xbox 360 release with an English translation, better graphics, a steady
+frame rate, fixes for glitches, and options that make sense on a PC.
+
+### English Translation
+- **Text:** Menus, items, costumes, skills, DLC names, system messages and the subtitles of the cutscenes
+  are in English. The voices stay Japanese.
+- **Pictures:** Text drawn into pictures is redrawn in English too: chapter titles, quest and skill names,
+  weapon and ring names, the status screen and the catalog.
+- **Proportional text spacing:** Spaces Latin letters by their real widths. The game gives every letter the same
+  width, which makes English hard to read.
+- **Switch at any time:** Choose English or the original Japanese in the setup or the launcher. The game's own
+  files are never changed.
+
+### Visual Improvements
+- **Higher rendering resolutions:** 1440p and 2160p internal resolutions, beyond the original 720p.
+- **AMD FSR 1 and CAS upscaling:** Scales the picture to your screen with sharp edges and adjustable
+  sharpness, so the lighter 720p mode looks better on a larger screen.
+- **Missing mipmap generation:** Creates the smaller versions of textures that the game ships without, so
+  distant surfaces shimmer less.
+- **Distance blur control:** Softens distant floors and fences that would still shimmer, by an amount you choose.
+- **Anisotropic filtering:** Up to 16x, for clear textures at steep viewing angles.
+- **Anti-aliasing:** Optional FXAA or FXAA extreme.
+
+### Performance Improvements
+- **Consistent 60 FPS:** Better frame pacing removes the small timer delays that added up and held the game at about 57 FPS,
+  below its intended 60.
+- **Less GPU work:** The SDK no longer copies parts of the frame that the game is about to overwrite.
+
+### Glitch Fixes
+- **No twitching characters:** Characters no longer jump, land or stretch while standing still, a timing glitch
+  that also shows in Xenia Canary.
+- **Correct character textures:** Saaya as player 1 is no longer drawn with parts of Kagura's hair and face.
+- **Correct lighting:** The 3D is fully lit, instead of nearly black with red outlines.
+
+### Quality of Life
+- **Faster start:** Skips the storage device question and the "Loading complete" box, and closes the "Loading"
+  box as soon as the save is loaded instead of after at least 3 seconds.
+- **Launcher:** Installs the game files and DLC and changes every option before the game starts. It can be turned off
+  to start the game directly.
+- **DLC support:** Aya & Saki, costumes and accessories work, installed from your own packages.
+- **Controller or keyboard:** Xbox controllers work as they are, and the keyboard can act as a controller, with
+  keys you can change.
+- **PC wording:** In English, messages say "this PC" instead of "the Xbox 360 console".
 
 ## What you need
 - Windows 10/11 x64 with about 22 GB free, and a GPU with Direct3D 12.
 - The build tools. The setup downloads a portable set for you: no Visual Studio is needed.
 - Your own copy of the game: the disc image (`.iso`), or its files already extracted (`default.xex`, `Sys\`, `Menu\`, ...; `$SystemUpdate` is not needed).
 - Optional: your DLC packages in a folder named `445007F4` or containing `dlc`.
-
 - The game's title update, version 0.0.2.3 (a file named `TU_...`). The port is built for it and doesn't work without it.
 
 The setup installs both. For a manual build, extract `default.xexp` from the title update with
@@ -49,8 +97,21 @@ Without `..\tools\toolchain`, the scripts use Visual Studio 2026 with the C++ to
 folder. Run `onechanz.exe`; `--play` skips the launcher.
 
 ## Options
-2x resolution, 16x anisotropic filtering, generated mipmaps, keyboard as controller (`hid.mnk_mode`),
-installed DLC counts as owned. Set in the launcher or in `onechanz.toml`.
+
+| Option | |
+|---|---|
+| Language | English or the original Japanese. |
+| Resolution | Internal resolution: 720p (original), 1440p or 2160p. With fullscreen the picture is scaled to your screen, so 1440p also looks sharper on a 1080p monitor. |
+| Texture filtering | Anisotropic filtering, or the game's own. |
+| Upscaling | How the picture is scaled to your screen: Bilinear, AMD FSR 1 or AMD CAS. |
+| Sharpness | Sharpening of FSR 1 (90% is AMD's default) or CAS. |
+| Anti-aliasing | FXAA or FXAA extreme, applied at the game's resolution before upscaling. |
+| Generate missing mipmaps | Less shimmer on distant textures the game ships without mipmaps. |
+| Distance blur | Softens distant textures that have their own mipmaps; higher shimmers less but is blurrier. |
+| Keyboard as controller | Play with the keyboard (see *Keyboard controls*). |
+| VSync, Fullscreen | |
+
+They are saved in `onechanz.toml`, next to the game. More about some of them:
 
 `onechanz.show_launcher = false` (*Show this launcher at startup* / *Game launcher at startup*) starts the game
 directly. Hold **Shift** while starting it, or run it with `--launcher`, to see the launcher again.
@@ -101,28 +162,47 @@ mouse move the camera.
 Close the game and press **Set up and build** again: it pulls the latest source and rebuilds only what
 changed.
 
-## Status
-- Boots, menus and missions play, lit, at a steady 60 FPS (frame pacing hook in `src/onechanz_hooks.cpp`;
-  `onechanz.frame_pacing = false` turns it off).
-- `patches\0003` fixes stale character textures (Saaya as player 1 drawn with Kagura's hair and face): the GPU
-  missed the game's writes into memory it freed and allocated again.
-- DLC works when installed by the launcher or the setup (*Install DLC*): Aya & Saki, costumes and accessories.
-  Each package is extracted to `user\0000000000000000\445007F4\00000002\<package>` and gets a header in
-  `Headers\00000002\<package>.header` with the package's display name. The game needs that name in the content list:
-  a package extracted by hand without a header is listed under its file name, and the game ignores it.
-- The patched SDK also carries `patches\0004` (Xenos float16 vertex data decoded with its extended range) and
-  `patches\0005` (`gpu.xenos.skip_pixel_shaders`, draws skipped by pixel shader hash; unused here so far), from OneeVorteX.
-- `patches\0006`, also from OneeVorteX, skips render target transfers under rectangles a draw fully overwrites
-  (`gpu.xenos.skip_transfers_under_overwriting_rectangles`, on by default). It lowers GPU time and only works with
-  `gpu.xenos.async_shader_compilation = false`, the default here.
-- Characters no longer jump, land or stretch while standing still. The game waits for its physics thread on a flag that
-  could still be set from the previous frame, so it sometimes read characters in the middle of their ground check;
-  `TaskClearDone` in `src\onechanz_hooks.cpp` clears the flag before each request.
-- The "Select a storage device?" question and the boot's "Loading complete" box are skipped (`SkipStorageBoxes`): there is
-  only one storage device on PC. Save and load errors still show. The boot's "Loading" box closes when the save is loaded instead of
-  after at least 3 seconds (`ShortBootLoadingBox`).
-- Not done: shadow resolution (the shadow map scales with `gpu.resolution_scale_*`, but its base size is the game's).
-- The old port's other game hooks (QUIT menu, DLC scan skip, timer/movie workarounds) are not ported.
+## What the port changes
+
+- **`src/onechanz_hooks.cpp`**: Fixes and changes inside the game:
+  - Frame pacing: corrects for late Windows timers to hold 60 FPS (`onechanz.frame_pacing = false` turns it off).
+  - `TaskClearDone` stops characters twitching. The game waits for its physics thread on a flag that could still be set
+    from the previous frame, so it sometimes read characters in the middle of their ground check. The hook clears
+    the flag before each request.
+  - `SkipStorageBoxes` and `ShortBootLoadingBox` shorten the start. Save and load errors still show.
+  - The text hooks space letters by their width (`onechanz.proportional_text = false` turns them off).
+
+- **`src/english.cpp`** and **`translation/english.bin`**: Build the English files from the player's own game files.
+
+- **`src/launcher.cpp`**: The launcher.
+
+- **`patches/`**: Changes to the ReXGlue SDK:
+  - `0001` adds `gpu.xenos.generate_missing_mips`, which generates missing mipmaps for DXT textures.
+  - `0002` adds `gpu.xenos.texture_lod_bias`, the *Distance blur* option.
+  - `0003` makes the GPU notice when the game writes to memory it freed and allocated again. This fixes Saaya's textures.
+  - `0004` decodes Xenos float16 vertex data with its extended range.
+  - `0005` adds `gpu.xenos.skip_pixel_shaders`, which skips the draws of the given pixel shaders. Not used by this port so far.
+  - `0006` adds `gpu.xenos.skip_transfers_under_overwriting_rectangles` (on by default), which skips copying areas of the
+    frame that a draw fully overwrites. It needs `gpu.xenos.async_shader_compilation = false`, the default here.
+  - `0007` adds `gpu.xenos.present_effect` (`bilinear`, `cas` or `fsr`): AMD FidelityFX CAS and FSR 1 scaling. D3D12 only.
+
+  Except `0002` and `0003`, they come from [OneeVorteX](https://github.com/d4rksp4rt4n/OneeVorteX), the port of
+  *Onechanbara: Bikini Samurai Squad*.
+
+- **`config/onechanz.toml`**: The default settings, including XInput first for controllers and all content licenses enabled,
+  so installed DLC counts as owned.
+
+## DLC by hand
+
+The launcher and the setup (*Install DLC*) extract each package to
+`user\0000000000000000\445007F4\00000002\<package>` and write a header with its display name to
+`Headers\00000002\<package>.header`. The game needs that name: it ignores a package extracted by hand without a header.
+
+## Known limits
+
+- Shadows get sharper with the internal resolution, but the game sets their base size.
+- The game runs at 60 FPS at most: its logic advances a fixed step per frame, so a higher rate would speed it up.
+- The main menu has no QUIT option yet. Press Alt+F4 or close the window to leave the game.
 
 ## License
 MIT for the code in this repository. The build also uses libmspack (LGPL 2.1), from the ReXGlue SDK's source. This is not an official product, and it is not affiliated with the game's publisher.
