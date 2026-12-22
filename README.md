@@ -63,9 +63,10 @@ is left alone; mipped full-screen art (loading screens) gets slightly softer. *D
 `gpu.xenos.present_effect` (patched SDK, `patches\0007`) picks how the picture is scaled to the screen: `bilinear`, `fsr`
 (AMD FSR 1, sharp edges from a lower resolution) or `cas` (AMD CAS). *Upscaling* and *Sharpness* in the launcher.
 
-`onechanz.english = false` (*Language*) plays the original Japanese. English needs the translated files in
-`<game folder>\English`, laid out like the game folder; the game's own files are never changed. They hold game data, so they
-are not part of this repository.
+`onechanz.english = false` (*Language*) plays the original Japanese. The English files are built from your own game files the
+first time they are needed, into `<game folder>\English` (about 400 MB); the game's own files are never changed.
+`translation\english.bin` holds only the translated text and redrawn pictures, plus where to copy the rest from
+(`src\english.cpp`). A game file that isn't the original release is left out and stays as it is.
 
 ### Keyboard controls
 
@@ -122,5 +123,5 @@ changed.
 - The old port's other game hooks (QUIT menu, DLC scan skip, timer/movie workarounds) are not ported.
 
 ## License
-MIT for the code in this repository. This is not an official product, and it is not affiliated with the game's publisher.
+MIT for the code in this repository. The build also uses libmspack (LGPL 2.1), from the ReXGlue SDK's source. This is not an official product, and it is not affiliated with the game's publisher.
 **You need to own the game.**

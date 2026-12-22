@@ -3,7 +3,7 @@
 # The SDK package provides rexglue_project and the rexglue_setup_* functions.
 
 cmake_minimum_required(VERSION 3.25)
-project(onechanz LANGUAGES CXX)
+project(onechanz LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,11 +16,18 @@ endif ()
 rexglue_project(onechanz OUTPUT_DIR generated/default)
 
 # Host sources. src/main.cpp stays on the executable.
-set(ONECHANZ_HOST_SOURCES src/onechanz_hooks.cpp src/launcher.cpp)
+set(ONECHANZ_HOST_SOURCES src/onechanz_hooks.cpp src/launcher.cpp src/english.cpp)
 
 # OBJECT and never STATIC, an archive drops the REX_EXPORT symbols.
 add_library(onechanz_common OBJECT ${ONECHANZ_HOST_SOURCES})
 rexglue_setup_host_library(onechanz_common)
+
+# The LZX decoder for the game's compressed files (src/english.cpp): libmspack, from the SDK's source.
+set(MSPACK_DIR "${CMAKE_SOURCE_DIR}/../tools/rexglue-src/thirdparty/libmspack/libmspack/mspack")
+add_library(onechanz_mspack OBJECT "${MSPACK_DIR}/lzxd.c")
+target_compile_options(onechanz_mspack PRIVATE -w)
+target_include_directories(onechanz_mspack PUBLIC "${MSPACK_DIR}")
+target_include_directories(onechanz_common PRIVATE "${MSPACK_DIR}")
 
 if (WIN32)
   add_executable(onechanz WIN32 src/main.cpp src/onechanz.rc)
@@ -29,7 +36,10 @@ else ()
 endif ()
 
 rexglue_setup_target(onechanz)
-target_link_libraries(onechanz PRIVATE onechanz_common)
+target_link_libraries(onechanz PRIVATE onechanz_common onechanz_mspack)
+# The translation, next to the exe.
+add_custom_command(TARGET onechanz POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                   "${CMAKE_SOURCE_DIR}/translation/english.bin" "$<TARGET_FILE_DIR:onechanz>/english.bin")
 if (WIN32)
   target_link_libraries(onechanz PRIVATE bcrypt)  # launcher: SHA-1 of default.xex
 endif ()

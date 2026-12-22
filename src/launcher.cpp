@@ -2,6 +2,8 @@
 
 #include "launcher.h"
 
+#include "english.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -100,6 +102,7 @@ fs::path ExeDir() {
   return fs::path(buf).parent_path();
 }
 
+// Predicates must not throw: these folders can hold files Windows refuses to open.
 // The exe folder and its parents, for finding a disc image or DLC folder the player put nearby.
 template <typename Pred>
 fs::path FindNear(Pred pred) {
@@ -341,11 +344,13 @@ class LauncherDialog final : public rex::ui::DialogBase {
     game_ready_ = GameDataReady(game_root_);
 
     Copy(iso_, FindNear([](const fs::directory_entry& e) {
-      return e.is_regular_file() && IContains(Utf8(e.path().extension()), ".iso");
+      std::error_code ec;
+      return e.is_regular_file(ec) && IContains(Utf8(e.path().extension()), ".iso");
     }));
     const fs::path dlc = FindNear([](const fs::directory_entry& e) {
+      std::error_code ec;
       const std::string n = Utf8(e.path().filename());
-      return e.is_directory() && (IContains(n, "dlc") || IContains(n, "445007F4"));
+      return e.is_directory(ec) && (IContains(n, "dlc") || IContains(n, "445007F4"));
     });
     Copy(dlc_, dlc);
     if (!dlc.empty()) Scan();
@@ -394,7 +399,15 @@ class LauncherDialog final : public rex::ui::DialogBase {
     ImGui::Begin("OneeChanZ", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoSavedSettings);  // height 0: fits the content
-    const bool busy = game_job_.busy || dlc_job_.busy;
+    if (game_ready_ && english_ && !english_tried_ && !game_job_.busy && !dlc_job_.busy &&
+        onechanz::HasEnglishPatch() && !onechanz::EnglishReady(game_root_)) {
+      english_job_.SetMessage("Preparing the English files...");
+      english_job_.Start([this, root = game_root_](std::stop_token stop, std::string& msg) {
+        return onechanz::BuildEnglish(root, content_dir_, stop, english_job_.done, english_job_.total, msg);
+      });
+    }
+    english_tried_ = game_ready_ && english_;
+    const bool busy = game_job_.busy || dlc_job_.busy || english_job_.busy;
     DrawHeader();
     DrawGameData(busy);
     DrawDlc(busy);
@@ -584,13 +597,14 @@ class LauncherDialog final : public rex::ui::DialogBase {
     ImGui::TableNextColumn();
     Section("LANGUAGE");
     std::error_code ec;
-    const bool has_english = fs::is_directory(game_root_ / "English", ec);
+    const bool has_english = onechanz::HasEnglishPatch() || fs::is_directory(game_root_ / "English", ec);
     ImGui::BeginDisabled(!has_english);
     if (ImGui::RadioButton("English", english_ && has_english)) english_ = true;
     ImGui::SameLine();
     if (ImGui::RadioButton("Japanese (original)", !english_ || !has_english)) english_ = false;
     ImGui::EndDisabled();
     if (!has_english) ImGui::TextColored(kDim, "The English files are not installed.");
+    DrawJob(english_job_);
     Section("DISPLAY AND INPUT");
     ImGui::Checkbox("Fullscreen", &fullscreen_);
     ImGui::Checkbox("VSync", &vsync_);
@@ -607,6 +621,7 @@ class LauncherDialog final : public rex::ui::DialogBase {
     if (ImGui::Button("Quit", size)) {
       game_job_.thread.request_stop();
       dlc_job_.thread.request_stop();
+      english_job_.thread.request_stop();
       choice = false;
     }
     ImGui::SameLine();
@@ -636,6 +651,7 @@ class LauncherDialog final : public rex::ui::DialogBase {
       if (Set("title.game_root", Utf8(install_dest_)) && SaveConfig()) {
         game_root_ = install_dest_;
         game_ready_ = GameDataReady(game_root_);
+        english_tried_ = false;
       }
     }
     if (dlc_job_.TakeFinished()) Scan();
@@ -754,10 +770,10 @@ class LauncherDialog final : public rex::ui::DialogBase {
   rex::SettingsRegistry& settings_;
   rex::filesystem::IFileSystemFactory* factory_ = nullptr;
   fs::path content_dir_, game_root_, install_dest_;
-  bool game_ready_ = false;
+  bool game_ready_ = false, english_tried_ = false;
   std::array<char, 1024> iso_{}, dlc_{};
   std::vector<Package> packages_;
-  Job game_job_, dlc_job_;
+  Job game_job_, dlc_job_, english_job_;
   int scale_ = 2, aniso_ = 5, upscale_ = 0, aa_ = 0, fsr_sharpness_ = 90, cas_sharpness_ = 0;
   bool mips_ = true, vsync_ = true, fullscreen_ = true, keyboard_ = false, show_launcher_ = true, english_ = true;
   float lod_bias_ = 2.2f;
