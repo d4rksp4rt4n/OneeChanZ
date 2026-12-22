@@ -102,6 +102,9 @@ changed.
   a package extracted by hand without a header is listed under its file name, and the game ignores it.
 - The patched SDK also carries `patches\0004` (Xenos float16 vertex data decoded with its extended range) and
   `patches\0005` (`gpu.xenos.skip_pixel_shaders`, draws skipped by pixel shader hash; unused here so far), from OneeVorteX.
+- `patches\0006`, also from OneeVorteX, skips render target transfers under rectangles a draw fully overwrites
+  (`gpu.xenos.skip_transfers_under_overwriting_rectangles`, on by default). It lowers GPU time and only works with
+  `gpu.xenos.async_shader_compilation = false`, the default here.
 - Not done: shadow resolution (the shadow map scales with `gpu.resolution_scale_*`, but its base size is the game's).
 - The old port's other game hooks (QUIT menu, proportional text, DLC scan skip, timer/movie workarounds) are not ported.
 
