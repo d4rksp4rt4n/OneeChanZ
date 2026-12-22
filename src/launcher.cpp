@@ -357,6 +357,14 @@ class LauncherDialog final : public rex::ui::DialogBase {
     fullscreen_ = Text("ui.fullscreen") == "true";
     lod_bias_ = static_cast<float>(std::atof(Text("gpu.xenos.texture_lod_bias").c_str()));
     show_launcher_ = Text("onechanz.show_launcher") != "false";
+    english_ = Text("onechanz.english") != "false";
+    const std::string effect = Text("gpu.xenos.present_effect"), aa = Text("gpu.xenos.swap_post_effect");
+    upscale_ = effect == "fsr" ? 1 : effect == "cas" ? 2 : 0;
+    aa_ = aa == "fxaa" ? 1 : aa == "fxaa_extreme" ? 2 : 0;
+    // FSR sharpness is stored as a reduction in hundredths of a stop, 0 to 200.
+    fsr_sharpness_ = 100 - std::clamp(
+        std::atoi(Text("gpu.xenos.present_fsr_sharpness_reduction").c_str()), 0, 200) / 2;
+    cas_sharpness_ = std::clamp(std::atoi(Text("gpu.xenos.present_cas_sharpness").c_str()), 0, 100);
     keyboard_ = Text("hid.mnk_mode") == "true";
   }
 
@@ -383,7 +391,7 @@ class LauncherDialog final : public rex::ui::DialogBase {
                             {0.5f, 0.5f});
     ImGui::SetNextWindowSize({std::min(io.DisplaySize.x - 40, 860.f * s_), 0});
     ImGui::SetNextWindowSizeConstraints({0, 0}, {FLT_MAX, io.DisplaySize.y - 40});  // scrolls if taller
-    ImGui::Begin("OneeVorteX", nullptr,
+    ImGui::Begin("OneeChanZ", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoSavedSettings);  // height 0: fits the content
     const bool busy = game_job_.busy || dlc_job_.busy;
@@ -430,7 +438,7 @@ class LauncherDialog final : public rex::ui::DialogBase {
 
   void DrawHeader() {
     ImGui::PushFont(bold_, 34 * s_);
-    ImGui::TextColored(kAccent, "OneeVorteX");
+    ImGui::TextColored(kAccent, "OneeChanZ");
     ImGui::PopFont();
     ImGui::SameLine();
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 14 * s_);
@@ -551,12 +559,38 @@ class LauncherDialog final : public rex::ui::DialogBase {
     ImGui::SetNextItemWidth(150 * s_);
     if (ImGui::Combo("Texture filtering", &aniso_index, kAniso, IM_ARRAYSIZE(kAniso)))
       aniso_ = aniso_index - 1;
+    static constexpr const char* kUpscale[] = {"Bilinear", "AMD FSR 1", "AMD CAS"};
+    ImGui::SetNextItemWidth(150 * s_);
+    ImGui::Combo("Upscaling", &upscale_, kUpscale, IM_ARRAYSIZE(kUpscale));
+    ImGui::SetItemTooltip(
+        "How the picture is scaled to your screen. FSR 1 keeps edges sharp when upscaling, so a "
+        "low resolution such as 720p looks close to native; CAS sharpens. Bilinear is plain.");
+    if (upscale_) {
+      ImGui::SetNextItemWidth(150 * s_);
+      ImGui::SliderInt("Sharpness", upscale_ == 1 ? &fsr_sharpness_ : &cas_sharpness_, 0, 100,
+                       "%d%%", ImGuiSliderFlags_AlwaysClamp);
+      ImGui::SetItemTooltip(upscale_ == 1 ? "FSR sharpening. 90% is AMD's default."
+                                          : "Extra CAS sharpening on top of its own.");
+    }
+    static constexpr const char* kAa[] = {"Off", "FXAA", "FXAA extreme"};
+    ImGui::SetNextItemWidth(150 * s_);
+    ImGui::Combo("Anti-aliasing", &aa_, kAa, IM_ARRAYSIZE(kAa));
+    ImGui::SetItemTooltip("Smooths jagged edges at the game's resolution, before upscaling.");
     ImGui::Checkbox("Generate missing mipmaps", &mips_);
     ImGui::SetItemTooltip("Less shimmer on distant surfaces.");
     ImGui::SetNextItemWidth(150 * s_);
     ImGui::SliderFloat("Distance blur", &lod_bias_, 0.0f, 4.0f, "%.1f");
     ImGui::SetItemTooltip("Samples mipmapped textures this many levels blurrier: less shimmer in the distance.");
     ImGui::TableNextColumn();
+    Section("LANGUAGE");
+    std::error_code ec;
+    const bool has_english = fs::is_directory(game_root_ / "English", ec);
+    ImGui::BeginDisabled(!has_english);
+    if (ImGui::RadioButton("English", english_ && has_english)) english_ = true;
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Japanese (original)", !english_ || !has_english)) english_ = false;
+    ImGui::EndDisabled();
+    if (!has_english) ImGui::TextColored(kDim, "The English files are not installed.");
     Section("DISPLAY AND INPUT");
     ImGui::Checkbox("Fullscreen", &fullscreen_);
     ImGui::Checkbox("VSync", &vsync_);
@@ -701,6 +735,11 @@ class LauncherDialog final : public rex::ui::DialogBase {
         !Set("gpu.vsync", vsync_ ? "true" : "false") ||
         !Set("ui.fullscreen", fullscreen_ ? "true" : "false") ||
         !Set("gpu.xenos.texture_lod_bias", std::format("{:.1f}", lod_bias_)) ||
+        !Set("gpu.xenos.present_effect", upscale_ == 1 ? "fsr" : upscale_ == 2 ? "cas" : "bilinear") ||
+        !Set("gpu.xenos.present_fsr_sharpness_reduction", std::to_string((100 - fsr_sharpness_) * 2)) ||
+        !Set("gpu.xenos.present_cas_sharpness", std::to_string(cas_sharpness_)) ||
+        !Set("gpu.xenos.swap_post_effect", aa_ == 1 ? "fxaa" : aa_ == 2 ? "fxaa_extreme" : "none") ||
+        !Set("onechanz.english", english_ ? "true" : "false") ||
         !Set("onechanz.show_launcher", show_launcher_ ? "true" : "false") ||
         !Set("hid.mnk_mode", keyboard_ ? "true" : "false") || !SaveConfig())
       return;
@@ -719,8 +758,8 @@ class LauncherDialog final : public rex::ui::DialogBase {
   std::array<char, 1024> iso_{}, dlc_{};
   std::vector<Package> packages_;
   Job game_job_, dlc_job_;
-  int scale_ = 2, aniso_ = 5;
-  bool mips_ = true, vsync_ = true, fullscreen_ = true, keyboard_ = false, show_launcher_ = true;
+  int scale_ = 2, aniso_ = 5, upscale_ = 0, aa_ = 0, fsr_sharpness_ = 90, cas_sharpness_ = 0;
+  bool mips_ = true, vsync_ = true, fullscreen_ = true, keyboard_ = false, show_launcher_ = true, english_ = true;
   float lod_bias_ = 2.2f;
   std::string error_;
   float s_ = 1;

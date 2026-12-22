@@ -1,7 +1,7 @@
-// OneeVorteXZ setup: builds the port on the player's own PC, from their own disc. The port can't be
+// OneeChanZ setup: builds the port on the player's own PC, from their own disc. The port can't be
 // shared as an exe (the recompiled code is a translation of the game), so this sets up what the
 // build needs and runs it: a portable toolchain (get-toolchain.ps1, built in) and the Visual C++
-// runtime, the OneeVorteXZ source, the patched ReXGlue SDK (build-sdk.ps1), the game
+// runtime, the OneeChanZ source, the patched ReXGlue SDK (build-sdk.ps1), the game
 // files from the disc image (rexglue vfs dump), the game build (build.ps1) and the options in
 // onechanz.toml. Built by build.bat with the .NET Framework 4 C# compiler that ships with Windows.
 using System;
@@ -14,14 +14,15 @@ using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyTitle("OneeVorteXZ Setup")]
-[assembly: System.Reflection.AssemblyDescription("Builds the OneeVorteXZ PC port from your own game disc")]
-[assembly: System.Reflection.AssemblyProduct("OneeVorteXZ")]
-[assembly: System.Reflection.AssemblyCompany("OneeVorteXZ project")]
-[assembly: System.Reflection.AssemblyCopyright("MIT License, github.com/d4rksp4rt4n/OneeVorteXZ")]
+[assembly: System.Reflection.AssemblyTitle("OneeChanZ Setup")]
+[assembly: System.Reflection.AssemblyDescription("Builds the OneeChanZ PC port from your own game disc")]
+[assembly: System.Reflection.AssemblyProduct("OneeChanZ")]
+[assembly: System.Reflection.AssemblyCompany("OneeChanZ project")]
+[assembly: System.Reflection.AssemblyCopyright("MIT License, github.com/d4rksp4rt4n/OneeChanZ")]
 [assembly: System.Reflection.AssemblyVersion(Setup.Version + ".0.0")]
 [assembly: System.Reflection.AssemblyFileVersion(Setup.Version + ".0.0")]
 [assembly: System.Reflection.AssemblyInformationalVersion(Setup.Version)]
@@ -83,11 +84,33 @@ class FlatButton : Button
     }
 }
 
+// A sidebar entry: highlighted with an accent bar while its page is shown.
+class NavButton : Button
+{
+    bool selected, hot;
+    public bool Selected { get { return selected; } set { selected = value; Invalidate(); } }
+    public NavButton()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        Cursor = Cursors.Hand; TabStop = true;
+    }
+    protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(selected ? Setup.Card : hot ? Color.FromArgb(28, 24, 32) : Setup.SideBg);
+        if (selected) using (var b = new SolidBrush(Setup.Accent)) g.FillRectangle(b, 0, 0, 4, Height);
+        TextRenderer.DrawText(g, Text, Font, new Rectangle(22, 0, Width - 22, Height), selected ? Setup.Fg : Setup.Dim,
+                              TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, new Rectangle(6, 4, Width - 12, Height - 8));
+    }
+}
+
 class Setup : Form
 {
     public const string Version = "1.2";
-    // TODO(user): this repo does not exist yet; set the real URL. Setup art in setup\art is still the old game's.
-    const string RepoUrl = "https://github.com/d4rksp4rt4n/OneeVorteXZ.git";
+    const string RepoUrl = "https://github.com/d4rksp4rt4n/OneeChanZ.git";
     // SHA-1 of the supported default.xex after its header (the header differs between dumps).
     const string XexImageSha1 = "82FD2AA3EDAB7E49D515031A1D5C4E8357C9D8EB";
     const string MsLicense = "https://go.microsoft.com/fwlink/?LinkId=2086102";
@@ -97,7 +120,7 @@ class Setup : Form
         Fg = Color.FromArgb(234, 228, 238), Dim = Color.FromArgb(150, 142, 158), Accent = Color.FromArgb(196, 30, 46),
         Good = Color.FromArgb(110, 200, 120);
 
-    // Where things go: <root>\OneeVorteXZ (source), <root>\tools (SDK), <root>\game files (game).
+    // Where things go: <root>\OneeChanZ (source), <root>\tools (SDK), <root>\game files (game).
     // Run from the source's setup folder, the root is the folder above the source.
     string root, repo;
     readonly bool inRepo;
@@ -111,12 +134,14 @@ class Setup : Form
     readonly TextBox rootBox = new TextBox(), isoBox = new TextBox(), log = new TextBox();
     readonly Label tools = new Label(), source = new Label(), sdk = new Label(), game = new Label(), build = new Label();
     readonly RadioButton[] scale = { new RadioButton(), new RadioButton(), new RadioButton() };
-    readonly ComboBox filter = new ComboBox();
-    readonly Toggle mips = new Toggle(), vsync = new Toggle(), fullscreen = new Toggle(), keyboard = new Toggle(), launcher = new Toggle();
+    readonly ComboBox filter = new ComboBox(), upscale = new ComboBox(), sharp = new ComboBox(), aa = new ComboBox();
+    int fsrSharp = 90, casSharp = 0;  // percent; the combo shows the one of the chosen upscaler
+    readonly Toggle mips = new Toggle(), vsync = new Toggle(), fullscreen = new Toggle(), spacing = new Toggle(), keyboard = new Toggle(), launcher = new Toggle();
+    readonly RadioButton english = new RadioButton(), japanese = new RadioButton();
+    readonly Panel language = new Panel();  // its own radio group
     readonly TextBox dlcBox = new TextBox();
     readonly ListBox dlcList = new ListBox();
     readonly FlatButton installDlc = new FlatButton();
-    const int HeaderHeight = 176;
     static readonly Image Banner = LoadImage("banner.jpg"), Logo = LoadImage("logo.png");
     readonly FlatButton installTools = new FlatButton(), runSetup = new FlatButton(), play = new FlatButton(), browseRoot = new FlatButton();
     readonly LinkLabel gameLauncher = new LinkLabel(), shortcut = new LinkLabel();
@@ -125,117 +150,162 @@ class Setup : Form
     [STAThread]
     static void Main() { Application.EnableVisualStyles(); Application.Run(new Setup()); }
 
+    // Layout: a sidebar of pages on the left, the banner with the page's name on top, the page, and a
+    // bar at the bottom with the latest message, Set up and build, and Play.
+    const int W = 900, H = 760, Side = 210, HeaderH = 200, Bar = 64, PageW = W - Side, PageH = H - HeaderH - Bar, M = 24, CW = PageW - 2 * M;
+    readonly Panel header = new Panel(), sidebar = new Panel(), bar = new Panel();
+    readonly List<Panel> pages = new List<Panel>();
+    readonly List<NavButton> nav = new List<NavButton>();
+    readonly Label statusLine = new Label();
+    Panel page, logPage;
+    string pageTitle = "";
+
     Setup()
     {
         string here = Application.StartupPath, up = Path.GetDirectoryName(here);
         inRepo = up != null && File.Exists(Path.Combine(up, "onechanz_manifest.toml"));
-        repo = inRepo ? up : Path.Combine(here, "OneeVorteXZ");
+        repo = inRepo ? up : Path.Combine(here, "OneeChanZ");
         root = inRepo ? Path.GetDirectoryName(up) : here;
 
-        Text = "OneeVorteXZ setup " + Version;
+        Text = "OneeChanZ setup " + Version;
         Font = new Font("Segoe UI", 9.5f); BackColor = Bg; ForeColor = Fg;
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(720, 941);
+        ClientSize = new Size(W, H);
 
-        var header = new Panel { Location = Point.Empty, Size = new Size(720, HeaderHeight) };
+        sidebar.SetBounds(0, 0, Side, H); sidebar.BackColor = SideBg;
+        sidebar.Paint += (s, e) => PaintSidebar(e.Graphics);
+        Controls.Add(sidebar);
+        header.SetBounds(Side, 0, PageW, HeaderH);
         header.Paint += (s, e) => PaintHeader(e.Graphics, header.ClientRectangle);
         Controls.Add(header);
-        int y = HeaderHeight + 10;
+        bar.SetBounds(Side, H - Bar, PageW, Bar); bar.BackColor = Bg;
+        bar.Paint += (s, e) => { using (var p = new Pen(Line)) e.Graphics.DrawLine(p, 0, 0, PageW, 0); };
+        Controls.Add(bar);
 
-        y = Section("Folder", 18, y, 684);
-        Place(rootBox, 18, y, 590); rootBox.Text = root; rootBox.ReadOnly = inRepo;
-        Place(browseRoot, 616, y - 1, 86); browseRoot.Text = "Browse..."; Style(browseRoot, false);
+        // ---- Play ----
+        NewPage("Play");
+        int y = 14, x2 = M + CW / 2 + 16, w1 = CW / 2 - 16;
+        y = Section("Display", M, y, w1);
+        string[] names = { "720p", "1440p", "2160p" };
+        for (int i = 0; i < 3; i++)
+        {
+            scale[i].Text = names[i]; scale[i].AutoSize = true; scale[i].ForeColor = Fg;
+            scale[i].Location = new Point(M + 76 * i, y); page.Controls.Add(scale[i]);
+        }
+        Note("resolution", y + 2, M + 232);
+        y += 26;
+        Note("720p is the original and the fastest.", y);
+        y += 30;
+        fullscreen.Text = "Fullscreen"; Place(fullscreen, M, y, w1); y += 27;
+        vsync.Text = "VSync"; Place(vsync, M, y, w1); y += 40;
+        y = Section("Language", M, y, w1);
+        language.SetBounds(M, y, w1, 24); page.Controls.Add(language);
+        english.Text = "English"; japanese.Text = "Japanese (original)";
+        english.AutoSize = japanese.AutoSize = true; english.ForeColor = japanese.ForeColor = Fg;
+        japanese.Location = new Point(90, 0);
+        language.Controls.Add(english); language.Controls.Add(japanese);
+        Note("Menus, subtitles and pictures. Voices stay Japanese.", y + 26);
+        int y2 = Section("Controls and start", x2, 14, w1);
+        keyboard.Text = "Keyboard as controller"; Place(keyboard, x2, y2, w1); y2 += 27;
+        launcher.Text = "Game launcher at startup (Shift shows it)"; Place(launcher, x2, y2, w1); y2 += 40;
+        gameLauncher.Text = "Open the game launcher"; Link(gameLauncher, x2, y2); y2 += 26;
+        gameLauncher.LinkClicked += delegate { Launch("--launcher"); };
+        shortcut.Text = "Desktop shortcut"; Link(shortcut, x2, y2);
+        shortcut.LinkClicked += delegate { MakeShortcut(); };
+
+        // ---- Setup ----
+        NewPage("Setup");
+        y = Section("Folder", M, 14, CW);
+        Place(rootBox, M, y, CW - 102); rootBox.Text = root; rootBox.ReadOnly = inRepo;
+        Place(browseRoot, M + CW - 94, y - 1, 94); browseRoot.Text = "Browse..."; Style(browseRoot, false);
         browseRoot.Click += delegate { PickFolder(); };
         rootBox.Leave += delegate { SetRoot(rootBox.Text); };
         y += 28;
         Note(inRepo ? "Running from the source folder: the game files and tools go next to it."
                     : "The source, the build tools and the game files go here (about 20 GB).", y);
-        y += 28;
-
-        y = Section("Build tools", 18, y, 684);
-        Place(installTools, 18, y, 130); installTools.Text = "Install tools"; Style(installTools, false);
-        installTools.Click += delegate { Start(InstallTools); };
-        tools.AutoSize = false; tools.Location = new Point(158, y + 4); tools.Size = new Size(544, 22); Controls.Add(tools);
-        y += 38;
-
-        y = Section("Game", 18, y, 684);
-        Place(isoBox, 18, y, 590);
-        var browseIso = new FlatButton(); Place(browseIso, 616, y - 1, 86); browseIso.Text = "Browse..."; Style(browseIso, false);
-        browseIso.Click += delegate { PickIso(); };
         y += 30;
+        y = Section("Build tools", M, y, CW);
+        Place(installTools, M, y, 130); installTools.Text = "Install tools"; Style(installTools, false);
+        installTools.Click += delegate { Start(InstallTools); };
+        tools.AutoSize = false; tools.Location = new Point(M + 140, y + 4); tools.Size = new Size(CW - 140, 22); page.Controls.Add(tools);
+        y += 40;
+        y = Section("Game", M, y, CW);
+        Place(isoBox, M, y, CW - 102);
+        var browseIso = new FlatButton(); Place(browseIso, M + CW - 94, y - 1, 94); browseIso.Text = "Browse..."; Style(browseIso, false);
+        browseIso.Click += delegate { PickIso(); };
+        y += 32;
         y = Status(game, y);
         y = Status(source, y);
         y = Status(sdk, y);
         y = Status(build, y);
-        y += 4;
 
-        // Options (left) and DLC (right)
-        int top = y, x2 = 372, w2 = 330;
-        y = Section("Options", 18, top, 336);
-        string[] names = { "720p", "1440p", "2160p" };
-        for (int i = 0; i < 3; i++)
+        // ---- Graphics ----
+        NewPage("Graphics");
+        y = Section("Graphics", M, 14, CW);
+        DarkCombo(filter, new object[] { "Game default", "Off", "1x", "2x", "4x", "8x", "16x" });
+        Place(filter, M, y, 130);
+        Note("texture filtering (sharper textures at an angle)", y + 3, M + 140);
+        y += 34;
+        DarkCombo(upscale, new object[] { "Bilinear", "AMD FSR 1", "AMD CAS" });
+        Place(upscale, M, y, 130);
+        Note("upscaling to your screen: FSR 1 keeps edges sharp, so 720p looks close to native", y + 3, M + 140);
+        y += 34;
+        var steps = new object[11];
+        for (int i = 0; i <= 10; i++) steps[i] = (i * 10) + "%";
+        DarkCombo(sharp, steps);
+        Place(sharp, M, y, 130);
+        Note("sharpness of FSR 1 (AMD's default is 90%) or CAS", y + 3, M + 140);
+        upscale.SelectedIndexChanged += (s, e) =>
         {
-            scale[i].Text = names[i]; scale[i].AutoSize = true; scale[i].ForeColor = Fg;
-            scale[i].Location = new Point(18 + 76 * i, y); Controls.Add(scale[i]);
-        }
-        Controls.Add(new Label { Text = "resolution", ForeColor = Dim, AutoSize = true, Location = new Point(250, y + 2) });
-        y += 30;
-        filter.DropDownStyle = ComboBoxStyle.DropDownList; filter.FlatStyle = FlatStyle.Flat;
-        filter.BackColor = Card; filter.ForeColor = Fg;
-        filter.DrawMode = DrawMode.OwnerDrawFixed;  // the system draws a white box otherwise
-        filter.DrawItem += (s, e) =>
-        {
-            if (e.Index < 0) return;
-            bool hot = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
-            using (var b = new SolidBrush(hot ? Color.FromArgb(52, 46, 58) : Card)) e.Graphics.FillRectangle(b, e.Bounds);
-            TextRenderer.DrawText(e.Graphics, filter.Items[e.Index].ToString(), filter.Font, e.Bounds, Fg,
-                                  TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+            sharp.Enabled = upscale.SelectedIndex > 0;
+            sharp.SelectedIndex = (upscale.SelectedIndex == 2 ? casSharp : fsrSharp) / 10;
         };
-        filter.Items.AddRange(new object[] { "Game default", "Off", "1x", "2x", "4x", "8x", "16x" });
-        Place(filter, 18, y, 120);
-        Controls.Add(new Label { Text = "texture filtering", ForeColor = Dim, AutoSize = true, Location = new Point(146, y + 3) });
-        y += 32;
-        mips.Text = "Generate missing mipmaps"; Place(mips, 18, y, 330); y += 27;
-        keyboard.Text = "Keyboard as controller"; Place(keyboard, 18, y, 330); y += 27;
-        vsync.Text = "VSync"; Place(vsync, 18, y, 330); y += 27;
-        fullscreen.Text = "Fullscreen"; Place(fullscreen, 18, y, 330); y += 27;
-        launcher.Text = "Game launcher at startup (Shift shows it)"; Place(launcher, 18, y, 330); y += 27;
-        int bottom = y;
+        sharp.SelectedIndexChanged += (s, e) =>
+        {
+            if (upscale.SelectedIndex == 1) fsrSharp = sharp.SelectedIndex * 10;
+            else if (upscale.SelectedIndex == 2) casSharp = sharp.SelectedIndex * 10;
+        };
+        y += 34;
+        DarkCombo(aa, new object[] { "Off", "FXAA", "FXAA extreme" });
+        Place(aa, M, y, 130);
+        Note("anti-aliasing: smooths jagged edges before upscaling", y + 3, M + 140);
+        y += 38;
+        mips.Text = "Generate missing mipmaps"; Place(mips, M, y, 240);
+        Note("less shimmer on distant textures", y + 4, M + 250); y += 30;
+        spacing.Text = "Proportional text spacing"; Place(spacing, M, y, 240);
+        Note("off keeps the console's even letter spacing", y + 4, M + 250); y += 30;
 
-        y = Section("DLC", x2, top, w2);
-        Place(dlcBox, x2, y, w2 - 94);
-        var browseDlc = new FlatButton(); Place(browseDlc, x2 + w2 - 86, y - 1, 86); browseDlc.Text = "Browse..."; Style(browseDlc, false);
+        // ---- DLC ----
+        NewPage("DLC");
+        y = Section("Downloadable content", M, 14, CW);
+        Place(dlcBox, M, y, CW - 102);
+        var browseDlc = new FlatButton(); Place(browseDlc, M + CW - 94, y - 1, 94); browseDlc.Text = "Browse..."; Style(browseDlc, false);
         browseDlc.Click += delegate { PickDlc(); };
         dlcBox.Leave += delegate { ScanDlc(); };
-        y += 30;
+        y += 32;
         dlcList.BackColor = Card; dlcList.ForeColor = Fg; dlcList.BorderStyle = BorderStyle.None;
         dlcList.IntegralHeight = false; dlcList.SelectionMode = SelectionMode.None;
-        Place(dlcList, x2, y, w2); dlcList.Height = bottom - y - 34;
-        y = bottom - 30;
-        Place(installDlc, x2, y, 120); installDlc.Text = "Install DLC"; Style(installDlc, false);
+        Place(dlcList, M, y, CW); dlcList.Height = PageH - y - 52;
+        Place(installDlc, M, PageH - 40, 130); installDlc.Text = "Install DLC"; Style(installDlc, false);
         installDlc.Click += delegate { Start(InstallDlc); };
-        y = Math.Max(bottom, y + 30) + 12;
 
-        Place(runSetup, 18, y, 160); runSetup.Text = "Set up and build"; Style(runSetup, true); runSetup.Height = 34;
-        runSetup.Click += delegate { Start(SetUp); };
-        Place(play, 186, y, 110); play.Text = "Play"; Style(play, true); play.Height = 34;
-        play.Click += delegate { Play(); };
-        gameLauncher.Text = "Game launcher"; gameLauncher.AutoSize = true; gameLauncher.LinkColor = Fg;
-        gameLauncher.ActiveLinkColor = Accent; gameLauncher.Location = new Point(312, y + 8);
-        gameLauncher.LinkClicked += delegate { Launch("--launcher"); };
-        Controls.Add(gameLauncher);
-        shortcut.Text = "Desktop shortcut"; shortcut.AutoSize = true; shortcut.LinkColor = Fg;
-        shortcut.ActiveLinkColor = Accent; shortcut.Location = new Point(430, y + 8);
-        shortcut.LinkClicked += delegate { MakeShortcut(); };
-        Controls.Add(shortcut);
-        y += 46;
-
+        // ---- Log ----
+        logPage = NewPage("Log");
         log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical; log.WordWrap = true;
         log.BackColor = Color.FromArgb(16, 13, 18); log.ForeColor = Color.FromArgb(200, 194, 206);
         log.BorderStyle = BorderStyle.None; log.Font = new Font("Consolas", 8.5f);
-        Place(log, 18, y, 684); log.Height = ClientSize.Height - y - 14;
+        Place(log, M, 14, CW); log.Height = PageH - 28;
+
+        // ---- bottom bar ----
+        statusLine.AutoSize = false; statusLine.AutoEllipsis = true; statusLine.ForeColor = Dim;
+        statusLine.SetBounds(M, 22, PageW - M - 330, 22); bar.Controls.Add(statusLine);
+        runSetup.Text = "Set up and build"; Style(runSetup, false); runSetup.SetBounds(PageW - M - 300, 14, 170, 36); bar.Controls.Add(runSetup);
+        runSetup.Click += delegate { Start(SetUp); };
+        play.Text = "PLAY"; Style(play, true); play.Font = new Font("Segoe UI Semibold", 11f);
+        play.SetBounds(PageW - M - 120, 14, 120, 36); bar.Controls.Add(play);
+        play.Click += delegate { Play(); };
 
         try
         {
@@ -247,6 +317,10 @@ class Setup : Form
         ScanDlc();
         LoadOptions();
         Refresh2();
+        bool ready = File.Exists(GameExe) && GameReady();
+        statusLine.Text = ready ? "Ready: press PLAY." : "Not set up yet: see Setup.";
+        ShowPage(pages[ready ? 0 : 1]);
+        CheckUpdates();
         FormClosing += (s, e) =>
         {
             if (busy && MessageBox.Show(this, "A step is still running. Quit anyway?", Text, MessageBoxButtons.YesNo,
@@ -254,20 +328,128 @@ class Setup : Form
         };
     }
 
-    // ---- layout helpers ----
+    // ---- update check: a newer setup release, or new source commits (Set up and build gets them) ----
+    readonly LinkLabel update = new LinkLabel();
+    void CheckUpdates()
+    {
+        update.AutoSize = false; update.SetBounds(16, H - 84, Side - 24, 44); update.Visible = false;
+        update.LinkColor = Accent; update.ActiveLinkColor = Fg; update.BackColor = SideBg;
+        sidebar.Controls.Add(update);
+        var t = new Thread(() =>
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                string release = GitHub("releases/latest");
+                var tag = Regex.Match(release, "\"tag_name\"\\s*:\\s*\"setup-v([0-9.]+)\"");
+                var page = Regex.Match(release, "\"html_url\"\\s*:\\s*\"(https://github.com/[^\"]+/releases/tag/[^\"]+)\"");
+                if (tag.Success && page.Success && new System.Version(tag.Groups[1].Value) > new System.Version(Version))
+                {
+                    string url = page.Groups[1].Value, text = "Setup " + tag.Groups[1].Value + " is out: download it";
+                    BeginInvoke(new Action(() => ShowUpdate(text, url)));
+                    return;
+                }
+                string local = inRepo ? null : LocalHead();
+                if (local == null) return;
+                var remote = Regex.Match(GitHub("commits/HEAD"), "\"sha\"\\s*:\\s*\"([0-9a-f]{40})\"");
+                if (remote.Success && remote.Groups[1].Value != local)
+                    BeginInvoke(new Action(() => ShowUpdate("Game update available: press Set up and build", null)));
+            }
+            catch { }  // offline or rate limited: no notice
+        });
+        t.IsBackground = true;
+        t.Start();
+    }
+    static string GitHub(string path)
+    {
+        using (var w = new WebClient())
+        {
+            w.Headers[HttpRequestHeader.UserAgent] = "OneeChanZ-setup";
+            w.Headers[HttpRequestHeader.Accept] = "application/vnd.github+json";
+            return w.DownloadString("https://api.github.com/repos/d4rksp4rt4n/OneeChanZ/" + path);
+        }
+    }
+    // The source's checked-out commit, read from .git (no Git needed).
+    string LocalHead()
+    {
+        try
+        {
+            string git = Path.Combine(repo, ".git"), head = File.ReadAllText(Path.Combine(git, "HEAD")).Trim();
+            if (!head.StartsWith("ref: ")) return head;
+            string name = head.Substring(5), loose = Path.Combine(git, name.Replace('/', '\\'));
+            if (File.Exists(loose)) return File.ReadAllText(loose).Trim();
+            var packed = File.ReadAllLines(Path.Combine(git, "packed-refs")).FirstOrDefault(l => l.EndsWith(" " + name));
+            return packed == null ? null : packed.Split(' ')[0];
+        }
+        catch { return null; }
+    }
+    void ShowUpdate(string text, string url)
+    {
+        update.Text = text; update.Visible = true;
+        update.LinkClicked += delegate
+        {
+            if (url != null) { try { Process.Start(url); } catch { } }
+            else ShowPage(pages[1]);
+        };
+        if (!busy) statusLine.Text = text + ".";
+    }
+
+    public static readonly Color SideBg = Color.FromArgb(17, 14, 20), Line = Color.FromArgb(60, 50, 64);
+
+    // ---- layout helpers (they add to the page being built) ----
+    Panel NewPage(string name)
+    {
+        page = new Panel { Visible = false, BackColor = Bg };
+        page.SetBounds(Side, HeaderH, PageW, PageH);
+        page.Tag = name;
+        Controls.Add(page); pages.Add(page);
+        var p = page;
+        var n = new NavButton { Text = name };
+        n.SetBounds(0, 124 + 42 * nav.Count, Side, 40);
+        n.Click += delegate { ShowPage(p); };
+        sidebar.Controls.Add(n); nav.Add(n);
+        return page;
+    }
+    void ShowPage(Panel p)
+    {
+        foreach (var q in pages) q.Visible = q == p;
+        for (int i = 0; i < nav.Count; i++) nav[i].Selected = pages[i] == p;
+        pageTitle = (string)p.Tag;
+        header.Invalidate();
+    }
     void Place(Control c, int x, int y, int w)
     {
         c.Location = new Point(x, y); c.Width = w;
         var t = c as TextBox;
         if (t != null && !t.Multiline) { t.BackColor = Card; t.ForeColor = Fg; t.BorderStyle = BorderStyle.FixedSingle; }
         if (c is Toggle) c.ForeColor = Fg;
-        Controls.Add(c);
+        page.Controls.Add(c);
+    }
+    static void DarkCombo(ComboBox c, object[] items)
+    {
+        c.DropDownStyle = ComboBoxStyle.DropDownList; c.FlatStyle = FlatStyle.Flat;
+        c.BackColor = Card; c.ForeColor = Fg;
+        c.DrawMode = DrawMode.OwnerDrawFixed;  // the system draws a white box otherwise
+        c.DrawItem += (s, e) =>
+        {
+            if (e.Index < 0) return;
+            bool hot = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
+            using (var b = new SolidBrush(hot ? Color.FromArgb(52, 46, 58) : Card)) e.Graphics.FillRectangle(b, e.Bounds);
+            TextRenderer.DrawText(e.Graphics, c.Items[e.Index].ToString(), c.Font, e.Bounds, Fg,
+                                  TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+        };
+        c.Items.AddRange(items);
+    }
+    void Link(LinkLabel l, int x, int y)
+    {
+        l.AutoSize = true; l.LinkColor = Fg; l.ActiveLinkColor = Accent; l.DisabledLinkColor = Dim; l.Location = new Point(x, y);
+        page.Controls.Add(l);
     }
     int Section(string name, int x, int y, int w)
     {
-        Controls.Add(new Label { Text = name.ToUpperInvariant(), Font = new Font("Segoe UI Semibold", 9f), ForeColor = Accent,
-                                 AutoSize = true, Location = new Point(x, y) });
-        Controls.Add(new Label { BackColor = Color.FromArgb(60, 50, 64), Location = new Point(x, y + 20), Size = new Size(w, 1) });
+        page.Controls.Add(new Label { Text = name.ToUpperInvariant(), Font = new Font("Segoe UI Semibold", 9f), ForeColor = Accent,
+                                      AutoSize = true, Location = new Point(x, y) });
+        page.Controls.Add(new Label { BackColor = Line, Location = new Point(x, y + 20), Size = new Size(w, 1) });
         return y + 28;
     }
     static Image LoadImage(string name)
@@ -275,7 +457,7 @@ class Setup : Form
         try { using (var st = typeof(Setup).Assembly.GetManifestResourceStream(name)) return st == null ? null : Image.FromStream(st); }
         catch { return null; }
     }
-    // The banner (cropped to the header, its top kept) fading into the window, the logo on its right.
+    // The banner (cropped to the header, its top kept) fading into the page, the logo on its left, the page's name.
     void PaintHeader(Graphics g, Rectangle r)
     {
         g.Clear(Bg);
@@ -284,25 +466,35 @@ class Setup : Form
         {
             float scale = (float)r.Width / Banner.Width;
             float srcH = r.Height / scale;
-            g.DrawImage(Banner, r, new RectangleF(0, (Banner.Height - srcH) * 0.35f, Banner.Width, srcH), GraphicsUnit.Pixel);
+            g.DrawImage(Banner, r, new RectangleF(0, 0, Banner.Width, srcH), GraphicsUnit.Pixel);
         }
-        var fade = new Rectangle(r.X, r.Bottom - 60, r.Width, 61);
+        var fade = new Rectangle(r.X, r.Bottom - 70, r.Width, 71);
         using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(fade, Color.FromArgb(0, Bg), Bg, 90f)) g.FillRectangle(b, fade);
         if (Logo != null)
         {
-            int h = r.Height + 30, w = h * Logo.Width / Logo.Height;
-            g.DrawImage(Logo, new Rectangle(r.Right - w - 70, r.Y - 22, w, h));  // in from the edge
+            int h = r.Height - 62, w = h * Logo.Width / Logo.Height;
+            g.DrawImage(Logo, new Rectangle(r.X + M, r.Y + 10, w, h));
         }
+        using (var f = new Font("Segoe UI Semibold", 20f))
+            TextRenderer.DrawText(g, pageTitle, f, new Point(M - 4, r.Bottom - 50), Fg, TextFormatFlags.NoPrefix);
+    }
+    void PaintSidebar(Graphics g)
+    {
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        using (var f = new Font("Segoe UI Semibold", 19f)) TextRenderer.DrawText(g, "OneeChanZ", f, new Point(18, 22), Accent);
+        TextRenderer.DrawText(g, "Onechanbara Z Kagura", Font, new Rectangle(20, 60, Side - 30, 44), Dim, TextFormatFlags.WordBreak);
+        using (var p = new Pen(Line)) g.DrawLine(p, 18, 112, Side - 18, 112);
+        TextRenderer.DrawText(g, "Setup " + Version, Font, new Point(20, H - 34), Dim);
     }
     int Status(Label l, int y)
     {
-        l.AutoSize = false; l.Location = new Point(18, y); l.Size = new Size(684, 22); l.ForeColor = Dim;
-        Controls.Add(l);
+        l.AutoSize = false; l.AutoEllipsis = true; l.Location = new Point(M, y); l.Size = new Size(CW, 22); l.ForeColor = Dim;
+        page.Controls.Add(l);
         return y + 24;
     }
-    void Note(string text, int y, int x = 18)
+    void Note(string text, int y, int x = M)
     {
-        Controls.Add(new Label { Text = text, ForeColor = Dim, AutoSize = true, Location = new Point(x, y) });
+        page.Controls.Add(new Label { Text = text, ForeColor = Dim, AutoSize = true, Location = new Point(x, y) });
     }
     static void Style(Button b, bool primary)
     {
@@ -324,14 +516,14 @@ class Setup : Form
     {
         if (inRepo || string.IsNullOrWhiteSpace(path)) return;
         try { root = Path.GetFullPath(path.Trim()); } catch { return; }
-        repo = Path.Combine(root, "OneeVorteXZ");
+        repo = Path.Combine(root, "OneeChanZ");
         rootBox.Text = root;
         LoadOptions();
         Refresh2();
     }
     void PickFolder()
     {
-        using (var d = new FolderBrowserDialog { SelectedPath = root, Description = "Folder for OneeVorteXZ" })
+        using (var d = new FolderBrowserDialog { SelectedPath = root, Description = "Folder for OneeChanZ" })
             if (d.ShowDialog(this) == DialogResult.OK) SetRoot(d.SelectedPath);
     }
     void PickIso()
@@ -413,19 +605,40 @@ class Setup : Form
         installDlc.Enabled = !busy && built && File.Exists(Sdk) && packages.Any(k => k.State == DlcState.New);
     }
 
+    // Scaled for the screen's DPI, the window can be taller than a small screen: then it scrolls.
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        var area = Screen.FromControl(this).WorkingArea;
+        if (Height <= area.Height) return;
+        AutoScroll = true; Width += SystemInformation.VerticalScrollBarWidth; Height = area.Height;
+        Location = new Point(Math.Max(area.Left, area.Left + (area.Width - Width) / 2), area.Top);
+    }
+
     // ---- running things ----
+    StreamWriter logFile;
     void Log(string line)
     {
         if (line == null) return;
         if (InvokeRequired) { BeginInvoke(new Action<string>(Log), line); return; }
         if (log.TextLength > 400000) log.Text = log.Text.Substring(200000);
         log.AppendText(line + Environment.NewLine);
+        if (line.Trim().Length > 0) statusLine.Text = line.Trim();
+        // setup.log next to the setup, for reports.
+        try
+        {
+            if (logFile == null)
+                logFile = new StreamWriter(Path.Combine(Application.StartupPath, "setup.log"), true) { AutoFlush = true };
+            logFile.WriteLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + line);
+        }
+        catch { }
     }
 
     void Start(Func<bool> job)
     {
         if (busy) return;
         busy = true; Refresh2();
+        ShowPage(logPage);
         var t = new Thread(() =>
         {
             bool ok = false;
@@ -530,8 +743,8 @@ class Setup : Form
         if (!File.Exists(Path.Combine(repo, "onechanz_manifest.toml")))
         {
             if (Directory.Exists(repo) && Directory.EnumerateFileSystemEntries(repo).Any())
-            { Log(repo + " exists but isn't the OneeVorteXZ source. Move it away or pick another folder."); return false; }
-            Log("Downloading the OneeVorteXZ source...");
+            { Log(repo + " exists but isn't the OneeChanZ source. Move it away or pick another folder."); return false; }
+            Log("Downloading the OneeChanZ source...");
             if (Run(Git(), "clone " + RepoUrl + " \"" + repo + "\"", root) != 0) return false;
         }
         else if (!inRepo)
@@ -727,8 +940,20 @@ class Setup : Form
         scale[Math.Max(1, Math.Min(3, s)) - 1].Checked = true;
         filter.SelectedIndex = Math.Max(-1, Math.Min(5, a)) + 1;
         mips.Checked = Get(lines, "gpu.xenos", "generate_missing_mips") != "false";
+        string fx = Get(lines, "gpu.xenos", "present_effect");
+        int v;
+        if (int.TryParse(Get(lines, "gpu.xenos", "present_fsr_sharpness_reduction"), out v))
+            fsrSharp = (100 - Math.Min(200, Math.Max(0, v)) / 2 + 5) / 10 * 10;
+        if (int.TryParse(Get(lines, "gpu.xenos", "present_cas_sharpness"), out v))
+            casSharp = (Math.Min(100, Math.Max(0, v)) + 5) / 10 * 10;
+        upscale.SelectedIndex = -1;  // so the sharpness combo always follows the next line
+        upscale.SelectedIndex = fx == "fsr" ? 1 : fx == "cas" ? 2 : 0;
+        string fxaa = Get(lines, "gpu.xenos", "swap_post_effect");
+        aa.SelectedIndex = fxaa == "fxaa" ? 1 : fxaa == "fxaa_extreme" ? 2 : 0;
         vsync.Checked = Get(lines, "gpu", "vsync") != "false";
         fullscreen.Checked = Get(lines, "ui", "fullscreen") != "false";
+        japanese.Checked = Get(lines, "onechanz", "english") == "false"; english.Checked = !japanese.Checked;
+        spacing.Checked = Get(lines, "onechanz", "proportional_text") != "false";
         keyboard.Checked = Get(lines, "hid", "mnk_mode") == "true";
         launcher.Checked = Get(lines, "onechanz", "show_launcher") != "false";
     }
@@ -747,7 +972,13 @@ class Setup : Form
             Set(lines, "gpu", "anisotropic_override", (filter.SelectedIndex - 1).ToString());
             Set(lines, "gpu", "vsync", vsync.Checked ? "true" : "false");
             Set(lines, "gpu.xenos", "generate_missing_mips", mips.Checked ? "true" : "false");
+            Set(lines, "gpu.xenos", "present_effect", "'" + new[] { "bilinear", "fsr", "cas" }[Math.Max(0, upscale.SelectedIndex)] + "'");
+            Set(lines, "gpu.xenos", "present_fsr_sharpness_reduction", ((100 - fsrSharp) * 2).ToString());
+            Set(lines, "gpu.xenos", "present_cas_sharpness", casSharp.ToString());
+            Set(lines, "gpu.xenos", "swap_post_effect", "'" + new[] { "none", "fxaa", "fxaa_extreme" }[Math.Max(0, aa.SelectedIndex)] + "'");
             Set(lines, "ui", "fullscreen", fullscreen.Checked ? "true" : "false");
+            Set(lines, "onechanz", "english", english.Checked ? "true" : "false");
+            Set(lines, "onechanz", "proportional_text", spacing.Checked ? "true" : "false");
             Set(lines, "hid", "mnk_mode", keyboard.Checked ? "true" : "false");
             Set(lines, "onechanz", "show_launcher", launcher.Checked ? "true" : "false");
             Set(lines, "title", "game_root", "'" + root.Replace('\\', '/') + "'");
@@ -810,14 +1041,14 @@ class Setup : Form
         if (error != null) { Log(error); return; }
         Launch("--play");
     }
-    // OneeVorteXZ.lnk on the desktop: the game with its launcher, with the game's icon.
+    // OneeChanZ.lnk on the desktop: the game with its launcher, with the game's icon.
     void MakeShortcut()
     {
         string error = SaveOptions();
         if (error != null) { Log(error); return; }
         try
         {
-            string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "OneeVorteXZ.lnk");
+            string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "OneeChanZ.lnk");
             object shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
             object link = shell.GetType().InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { lnk });
             Action<string, object> set = (name, value) =>
@@ -825,7 +1056,7 @@ class Setup : Form
             set("TargetPath", GameExe);
             set("WorkingDirectory", Path.GetDirectoryName(GameExe));
             set("IconLocation", GameExe + ",0");
-            set("Description", "Onechanbara Z Kagura (OneeVorteXZ)");
+            set("Description", "Onechanbara Z Kagura (OneeChanZ)");
             link.GetType().InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, link, null);
             Log("Shortcut created: " + lnk);
         }

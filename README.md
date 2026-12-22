@@ -1,4 +1,4 @@
-# OneeVorteX Z
+# OneeChanZ
 
 A native PC port of the Xbox 360 game *Onechanbara Z Kagura* (title ID `445007F4`), made with the
 [ReXGlue](https://github.com/rexglue/rexglue-sdk) static recompiler. Early state: it boots and plays;
@@ -16,10 +16,10 @@ Built for the title update (version 0.0.2.3): extract `default.xexp` from the TU
 both when recompiling and at runtime, so the two must match: with the patch present at codegen, keep it in the game folder.
 
 ## Setup
-Build `setup\OneeVorteXZSetup.exe` with `setup\build.bat` (or take it from Releases), put it in an empty folder and run it.
+Build `setup\OneeChanZSetup.exe` with `setup\build.bat` (or take it from Releases), put it in an empty folder and run it.
 It fetches the source and the patched SDK (`build-sdk.ps1`), extracts the game, recompiles and builds it.
 
-If *Build tools* doesn't show a green check, press **Install tools**. It downloads a portable toolchain
+On the *Setup* page, if *Build tools* doesn't show a green check, press **Install tools**. It downloads a portable toolchain
 (about 1.6 GB, 1.4 GB on disk) into `tools\toolchain`, without administrator rights and without
 touching the rest of your system:
 
@@ -31,8 +31,8 @@ touching the rest of your system:
 If your PC lacks a recent Visual C++ runtime, which the game needs, it installs that too, and Windows
 asks you to allow it.
 
-**Game launcher** opens the game's own launcher with the same options. **Desktop shortcut** puts an
-OneeVorteXZ icon on your desktop that starts the game.
+On the *Play* page, **Open the game launcher** opens the game's own launcher with the same options. **Desktop shortcut** puts an
+OneeChanZ icon on your desktop that starts the game.
 
 Manual build:
 
@@ -59,6 +59,13 @@ directly. Hold **Shift** while starting it, or run it with `--launcher`, to see 
 `gpu.xenos.texture_lod_bias = 2.2` (patched SDK, `patches\0002`) samples textures that have their own mips
 that many levels blurrier, which stops the floor and fences shimmering in the distance. Mip-less UI art
 is left alone; mipped full-screen art (loading screens) gets slightly softer. *Distance blur* in the launcher.
+
+`gpu.xenos.present_effect` (patched SDK, `patches\0007`) picks how the picture is scaled to the screen: `bilinear`, `fsr`
+(AMD FSR 1, sharp edges from a lower resolution) or `cas` (AMD CAS). *Upscaling* and *Sharpness* in the launcher.
+
+`onechanz.english = false` (*Language*) plays the original Japanese. English needs the translated files in
+`<game folder>\English`, laid out like the game folder; the game's own files are never changed. They hold game data, so they
+are not part of this repository.
 
 ### Keyboard controls
 
@@ -112,7 +119,7 @@ changed.
   only one storage device on PC. Save and load errors still show. The boot's "Loading" box closes when the save is loaded instead of
   after at least 3 seconds (`ShortBootLoadingBox`).
 - Not done: shadow resolution (the shadow map scales with `gpu.resolution_scale_*`, but its base size is the game's).
-- The old port's other game hooks (QUIT menu, proportional text, DLC scan skip, timer/movie workarounds) are not ported.
+- The old port's other game hooks (QUIT menu, DLC scan skip, timer/movie workarounds) are not ported.
 
 ## License
 MIT for the code in this repository. This is not an official product, and it is not affiliated with the game's publisher.
