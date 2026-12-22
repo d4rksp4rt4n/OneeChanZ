@@ -241,3 +241,11 @@ REX_MIDASM_HOOK(SkipStorageBoxes, (PPCRegister& r3, PPCRegister& r9, void* r31))
   }
 }
 REX_MIDASM_AT(SkipStorageBoxes, 0x82386FE0, before, r3, r9, r31);
+
+// The message box r31 can't close until a timer runs out: sub_82386FA8 gives every box 180 frames,
+// but the boot load takes half a second. Let its "Loading" box (save screen 1, kept at r31 + 6976)
+// close when the load is done. Boxes with buttons ignore the timer; the other save screens keep it.
+REX_MIDASM_HOOK(ShortBootLoadingBox, (PPCContext& c, void* r31)) {
+  if (static_cast<const u8*>(r31)[6976 + 3] == 1) c.f0.f64 = 1.0;
+}
+REX_MIDASM_AT(ShortBootLoadingBox, 0x82387088, before, ctx, r31);
