@@ -108,6 +108,8 @@ changed.
 - Characters no longer jump, land or stretch while standing still. The game waits for its physics thread on a flag that
   could still be set from the previous frame, so it sometimes read characters in the middle of their ground check;
   `TaskClearDone` in `src\onechanz_hooks.cpp` clears the flag before each request.
+- The "Select a storage device?" question and the boot's "Loading complete" box are skipped (`SkipStorageBoxes`): there is
+  only one storage device on PC. Save and load errors still show.
 - Not done: shadow resolution (the shadow map scales with `gpu.resolution_scale_*`, but its base size is the game's).
 - The old port's other game hooks (QUIT menu, proportional text, DLC scan skip, timer/movie workarounds) are not ported.
 

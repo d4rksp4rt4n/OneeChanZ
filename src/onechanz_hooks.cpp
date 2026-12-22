@@ -226,3 +226,18 @@ REX_MIDASM_AT(TaskClearDone, 0x82337EBC, before, ctx, r3);
 REX_MIDASM_AT(TaskClearDone, 0x8234FE44, before, ctx, r3);
 REX_MIDASM_AT(TaskClearDone, 0x8234FE9C, before, ctx, r3);
 REX_MIDASM_AT(TaskClearDone, 0x8234FF04, before, ctx, r3);
+
+// Storage boxes. sub_82386FA8 moves the save screens (r9: 0 new game data, 1 boot load, 2 load) to
+// state r3. Go from "No storage device selected ... Select a storage device?" straight to the state
+// that opens the device selector, which has a single device on PC and answers without a screen. The
+// boot also ends with "Loading complete" and an OK button: skip it once the "Loading" box, which the
+// game closes first, is gone (the message box r31 is idle in status 0 or 8). Errors still show.
+REX_MIDASM_HOOK(SkipStorageBoxes, (PPCRegister& r3, PPCRegister& r9, void* r31)) {
+  if ((r9.u32 <= 1 && r3.u32 == 5) || (r9.u32 == 2 && r3.u32 == 1)) {
+    ++r3.u64;
+  } else if (r9.u32 == 1 && r3.u32 == 13) {
+    const u8* status = static_cast<const u8*>(r31) + 5856;
+    if (!status[0] && !status[1] && !status[2] && (status[3] == 0 || status[3] == 8)) r3.u64 = 14;
+  }
+}
+REX_MIDASM_AT(SkipStorageBoxes, 0x82386FE0, before, r3, r9, r31);
