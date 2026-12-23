@@ -1,7 +1,7 @@
 # OnechanZ recomp settings. Command-line --scope.name=value overrides these.
 
 [title]
-game_root = "D:/Z/Game/GAME"
+game_root = "C:/Games/OneeChanZ/Game/GAME"
 
 [gpu]
 # Internal render resolution, multiples of 1280x720: 2 = 2560x1440, 3 = 3840x2160. Restart to apply.
