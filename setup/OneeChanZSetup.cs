@@ -185,13 +185,18 @@ class Setup : Form
         foreach (string left in new[] { "_disc", "_update" })  // a stopped run's
             try { if (Directory.Exists(Path.Combine(root, left))) Directory.Delete(Path.Combine(root, left), true); } catch { }
         // DLC packages, one per argument: --dlc1=<file> and so on. Checked before the long steps.
+        // The game's other packages in the same folder are added too, so one pick is enough.
         var dlc = new List<Package>();
         foreach (var a in args.Where(x => x.StartsWith("--dlc") && x.Contains("=")))
         {
-            string id = a.Substring(2, a.IndexOf('=') - 2), f = Arg(args, "--" + id), name = PackageName(f);
-            if (name == null) { WrongInput(id, "That isn't a DLC package of this game."); return 1; }
-            if (!dlc.Any(k => Path.GetFileName(k.File) == Path.GetFileName(f)))
-                dlc.Add(new Package { File = f, Name = name.Length > 0 ? name : Path.GetFileName(f), Display = name });
+            string id = a.Substring(2, a.IndexOf('=') - 2), pick = Arg(args, "--" + id);
+            if (PackageName(pick) == null) { WrongInput(id, "That isn't a DLC package of this game."); return 1; }
+            foreach (var f in new[] { pick }.Concat(Directory.GetFiles(Path.GetDirectoryName(Path.GetFullPath(pick)))))
+            {
+                string name = PackageName(f);
+                if (name != null && !dlc.Any(k => Path.GetFileName(k.File) == Path.GetFileName(f)))
+                    dlc.Add(new Package { File = f, Name = name.Length > 0 ? name : Path.GetFileName(f), Display = name });
+            }
         }
         bool built = File.Exists(Marker) && File.ReadAllText(Marker).Trim() == Version && File.Exists(GameExe) && GameReady();
         if (!built)

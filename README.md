@@ -95,7 +95,8 @@ OneeChanZ icon on your desktop that starts the game.
 ### With RecompLauncher
 
 [RecompLauncher](https://recomplauncher.com) runs the same setup without its window (`OneeChanZSetup.exe --prepare`):
-pick your disc image or extracted folder, the title update, and your DLC packages if you have them, tick Microsoft's
+pick your disc image or extracted folder, the title update, and one DLC package if you have any (the others in
+its folder are added too), tick Microsoft's
 license for the build tools, and it builds the source of that release (its `setup-v` tag). It needs the
 [Visual C++ runtime](https://aka.ms/vc14/vc_redist.x64.exe) installed first, since its installer asks for administrator
 rights. Play starts the game through `OneeChanZSetup.exe --play`, and the options below are on the launcher's page for
