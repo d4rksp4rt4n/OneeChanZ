@@ -20,6 +20,8 @@ frame rate, fixes for glitches, and options that make sense on a PC.
   weapon and ring names, the status screen and the catalog.
 - **Proportional text spacing:** Spaces Latin letters by their real widths. The game gives every letter the same
   width, which makes English hard to read.
+- **Achievements:** All 60 names and descriptions, in the achievement list (F7) and the unlock message. Text drawn in
+  their icons stays Japanese.
 - **Switch at any time:** Choose English or the original Japanese in the setup or the launcher. The game's own
   files are never changed.
 
@@ -175,6 +177,7 @@ changed.
   - The text hooks space letters by their width (`onechanz.proportional_text = false` turns them off).
 
 - **`src/english.cpp`** and **`translation/english.bin`**: Build the English files from the player's own game files.
+  **`src/achievements_en.h`** has the achievement texts.
 
 - **`src/launcher.cpp`**: The launcher.
 

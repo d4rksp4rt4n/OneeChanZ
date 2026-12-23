@@ -28,7 +28,9 @@
 #include <rex/kernel/title_runtime.h>
 #include <rex/logging/log_category.h>
 #include <rex/path_settings.h>
+#include <rex/xam/achievement_manager.h>
 
+#include "achievements_en.h"
 #include "port_settings.h"
 
 namespace fs = std::filesystem;
@@ -386,6 +388,15 @@ bool BuildEnglish(const fs::path& game_root, const fs::path& content, std::stop_
   return true;
 }
 
+// The names and descriptions in the achievement list and the unlock message; what is unlocked is kept by ID.
+static void TranslateAchievements(rex::xam::IAchievementManager& manager) {
+  auto list = manager.ListAchievements();
+  for (auto& a : list)
+    for (const auto& text : kAchievementTexts)
+      if (text.id == a.id) a.label = text.name, a.description = text.unlocked, a.unachieved_description = text.locked;
+  if (auto r = manager.RegisterAchievements(list); !r) REXLOG_WARN("english: achievements: {}", r.error().message);
+}
+
 rex::Result<void> ApplyLanguage(rex::kernel::TitleRuntime& title) {
   const fs::path game_root = title.GetTitlePaths().game_root.Get(), english = game_root / "English";
   const fs::path content = REX_PATHS().user_root.Get() / "0000000000000000" / "445007F4" / "00000002";
@@ -400,6 +411,7 @@ rex::Result<void> ApplyLanguage(rex::kernel::TitleRuntime& title) {
   if (!fs::is_directory(english, ec)) return {};
   SelectDlcNames(english, content, use_english);
   if (!use_english) return {};
+  TranslateAchievements(title.GetAchievementManager());
   if (auto r = LinkFiles(title.GetFileSystem(), english); !r) return r;
   if (const auto text = ReadAll(english / "Sys" / "exe_text.bin")) PatchStrings(title, *text);
   return {};
