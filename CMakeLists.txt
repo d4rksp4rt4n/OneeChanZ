@@ -37,6 +37,14 @@ endif ()
 
 rexglue_setup_target(onechanz)
 target_link_libraries(onechanz PRIVATE onechanz_common onechanz_mspack)
+# Recomp Achievements: passes the game's unlocks on to RecompLauncher (does nothing outside it).
+include(FetchContent)
+FetchContent_Declare(rl_achievements
+  URL https://github.com/elripalda/RecompAchievements/archive/refs/tags/v1.2.0.tar.gz
+  URL_HASH SHA256=4cfa9d23af83acf442c77f8a5f0cde09d04fbdc989f45003606d70a93d7d415a
+  SOURCE_SUBDIR sdk)
+FetchContent_MakeAvailable(rl_achievements)
+target_link_libraries(onechanz PRIVATE rl_achievements)
 # The translation, next to the exe. The link depends on it, so an update that only changes it is copied too.
 set_property(TARGET onechanz APPEND PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/translation/english.bin")
 add_custom_command(TARGET onechanz POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different

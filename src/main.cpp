@@ -1,13 +1,18 @@
 ﻿// onechanz - ReXGlue Recompiled Project
 
 #include <array>
+#include <chrono>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include <rex/app/title_app.h>
 #include <rex/kernel/title_runtime.h>
+#include <rex/logging/log_category.h>
 #include <rex/platform.h>
 #include <rex/settings_registry.h>
+#include <rex/xam/achievement_manager.h>
+#include <rl_achievements.h>
 #if REX_PLATFORM_WIN32
 #include <windows.h>  // GetAsyncKeyState
 #endif
@@ -26,6 +31,7 @@ class OnechanZApp : public rex::app::TitleApp {
  protected:
   // Defaults for a fresh folder with no config file; onechanz.toml overrides each one.
   rex::Result<void> OnConfigure(rex::SettingsRegistry& settings) override {
+    settings_ = &settings;
     static constexpr std::pair<const char*, const char*> kDefaults[] = {
         {"gpu.resolution_scale_x", "2"},
         {"gpu.resolution_scale_y", "2"},
@@ -50,7 +56,10 @@ class OnechanZApp : public rex::app::TitleApp {
   }
 
   rex::Result<void> OnTitleLaunch(rex::kernel::TitleRuntime& title) override {
-    return onechanz::ApplyLanguage(title);
+    if (auto r = onechanz::ApplyLanguage(title); !r) return r;
+    // After the language: the launcher gets the achievements' texts as the game shows them.
+    StartAchievements(title.GetAchievementManager());
+    return {};
   }
 
   std::span<const rex::CLIAction> GetActions() const override { return kActions; }
@@ -62,6 +71,35 @@ class OnechanZApp : public rex::app::TitleApp {
   }
 
  private:
+  // Recomp Achievements: started by RecompLauncher, hands it the game's achievements and each
+  // unlock as it happens. Outside the launcher rl_ach_init returns 0 and nothing else runs.
+  void StartAchievements(rex::xam::IAchievementManager& manager) {
+    const auto list = manager.ListAchievements();
+    for (const auto& a : list)
+      rl_ach_native_define(a.id, a.label.c_str(), a.description.c_str(), a.gamerscore);
+    if (!rl_ach_init("x360", nullptr, nullptr)) return;
+    REXLOG_INFO("Recomp Achievements: connected, {} achievements", list.size());
+    for (const auto& a : list)  // saved before this session: kept as earlier, not Ranked
+      if (manager.IsUnlocked(a.id)) rl_ach_native_earlier(a.id);
+    achievement_listener_ = manager.RegisterNotificationCallback(
+        [](const rex::xam::AchievementEvent& e) { rl_ach_native(e.achievement.id); });
+    // Launcher messages, such as asking to hide ReXGlue's toast while it shows its own.
+    std::thread([settings = settings_] {
+      int quiet = -1;
+      while (!rex::app::IsShutdownRequested()) {
+        rl_ach_frame();
+        if (int q = rl_ach_quiet_toasts(); q != quiet) {
+          quiet = q;
+          (void)settings->SetText(rex::SettingLayer::kRuntime, "ui.achievement_toasts",
+                                  q ? "false" : "true");
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+      }
+    }).detach();
+  }
+
+  rex::ScopeGuard achievement_listener_;
+  rex::SettingsRegistry* settings_ = nullptr;
   static constexpr std::array<rex::CLIAction, 2> kActions = {
       REX_CLI_ACTION(play, "Skips the launcher and starts the game."),
       REX_CLI_ACTION(launcher, "Opens the launcher even when it is turned off.")};
