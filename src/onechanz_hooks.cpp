@@ -19,8 +19,15 @@ rex::Result<void> RegisterSettings(rex::SettingsRegistry& registry) { return reg
 // apart (the console never ticks closer than a period); a late tick restarts the schedule.
 // Limitation: game logic advances a fixed step per tick, so a faster tick only speeds the game up.
 #include <algorithm>
+#include <bit>
 #include <chrono>
+#include <cstdio>
+#include <cstring>
 #include <iterator>
+#include <rex/app/app.h>
+#include <rex/kernel/heap.h>
+#include <rex/kernel/title_runtime.h>
+#include <rex/logging/log_category.h>
 #include <rex/ppc/midasm.h>
 namespace {
 void PaceTimer(std::chrono::steady_clock::time_point& next, PPCRegister& r4) {
@@ -250,3 +257,224 @@ REX_MIDASM_HOOK(ShortBootLoadingBox, (PPCContext& c, void* r31)) {
   if (static_cast<const u8*>(r31)[6976 + 3] == 1) c.f0.f64 = 1.0;
 }
 REX_MIDASM_AT(ShortBootLoadingBox, 0x82387088, before, ctx, r31);
+
+// QUIT in the main menu. The menu (guest object M) has six entries of 2080 bytes at M + 64, the cursor at
+// M + 19520, its state at M + 48 (5: choosing, 7: message box open) and a message box at M + 12544, right
+// behind the entries. QUIT is a seventh entry in memory of its own, a copy of OPTION updated and drawn
+// after the others; while it is selected the game's cursor stays on the entry it came from.
+namespace quit_menu {
+constexpr u32 kItems = 64, kItemSize = 2080, kState = 48, kBox = 12544, kAskAnswer = 18416, kAnswer = 18420, kCursor = 19520;
+constexpr u32 kSprites = 0x82CA1E00, kSpriteSize = 148;  // Menu\mainmenu.cat's sprites: 4 vertices of 9 floats, texture
+constexpr u32 kFirst = 34, kLast = 39, kSpare = 53;      // STORY to OPTION; one the game leaves blank
+constexpr u32 kHelpShown = 0x82C9D1FC, kHelpNext = 0x82C9D200, kHelpState = 0x82C9D210;
+constexpr float kTop = 57, kStep = 56;                   // rows are 67 apart; closer, seven fit in the same space
+
+bool ready;       // the QUIT letters are in the menu's textures
+bool selected;    // the cursor is on QUIT
+bool pending;     // its question is open
+u32 item;         // guest address of QUIT's entry, then its texts
+u32 help_text, question_text;
+
+u32 Load(const u8* base, u32 a) { return u32(base[a]) << 24 | base[a + 1] << 16 | base[a + 2] << 8 | base[a + 3]; }
+void Store(u8* base, u32 a, u32 v) { base[a] = u8(v >> 24), base[a + 1] = u8(v >> 16), base[a + 2] = u8(v >> 8), base[a + 3] = u8(v); }
+float LoadF(const u8* base, u32 a) { return std::bit_cast<float>(Load(base, a)); }
+void StoreF(u8* base, u32 a, float v) { Store(base, a, std::bit_cast<u32>(v)); }
+
+void Call(const PPCContext& c, u8* base, void (*fn)(PPCContext&, u8*), u32 r3, u32 r4 = 0, u32 r5 = 0, u32 r6 = 0) {
+  PPCContext call = c;
+  call.r3.u64 = r3, call.r4.u64 = r4, call.r5.u64 = r5, call.r6.u64 = r6;
+  fn(call, base);
+}
+void Sound(const PPCContext& c, u8* base, u32 id) { Call(c, base, sub_822F1560, 0x10000 | id); }
+
+// As the game does when the cursor moves.
+void Mark(u8* base, u32 entry, bool on) {
+  StoreF(base, entry + 2008, 0);
+  base[entry + 2069] = on;
+}
+
+// Moves a sprite to `top`.
+void Place(u8* base, u32 sprite, float top) {
+  const u32 at = kSprites + sprite * kSpriteSize;
+  float old = LoadF(base, at + 4);
+  for (u32 v = 1; v < 4; ++v) old = std::min(old, LoadF(base, at + 36 * v + 4));
+  for (u32 v = 0; v < 4; ++v) StoreF(base, at + 36 * v + 4, LoadF(base, at + 36 * v + 4) - old + top);
+}
+
+// Offset of a 4x4 block in a tiled 512x512 DXT5 texture.
+u32 Tiled(u32 x, u32 y) {
+  const u32 macro = ((x >> 5) + (y >> 5) * 4) << 11, micro = ((x & 7) + ((y & 6) << 2)) << 4;
+  const u32 o = macro + ((micro & ~15u) << 1) + (micro & 15) + ((y & 8) << (3 + 4)) + ((y & 1) << 4);
+  return ((o & ~511u) << 3) + ((o & 448) << 2) + (o & 63) + ((y & 16) << 7) + ((((y & 8) >> 2) + (x >> 3) & 3) << 6);
+}
+
+// Puts QUIT together in the empty 15th row of a word texture: Q and U of QUEST, I of MISSION, T of QUEST.
+// Whole blocks are copied, so nothing is compressed again.
+bool PaintWord(u8* tex) {
+  struct Part { u32 row, from, to; };
+  constexpr Part kParts[] = {{3, 144, 232}, {1, 276, 304}, {3, 316, 364}};
+  const u8* empty = tex + Tiled(0, 14 * 8);
+  for (u32 y = 0; y < 8; ++y)
+    for (u32 x = 0; x < 128; ++x)
+      if (std::memcmp(tex + Tiled(x, 14 * 8 + y), empty, 16)) return false;  // not an empty row: other art
+  u32 out = 174 / 4;
+  for (const Part& p : kParts)
+    for (u32 x = p.from / 4; x < p.to / 4; ++x, ++out)
+      for (u32 y = 0; y < 8; ++y)
+        if (x != 316 / 4 || y < 3)  // below T's bar there is a bit of the S
+          std::memcpy(tex + Tiled(out, 14 * 8 + y), tex + Tiled(x, p.row * 8 + y), 16);
+  return true;
+}
+}  // namespace quit_menu
+
+// Menu\mainmenu.cat is in memory (r11 + 28: the file, + 20: its texture data), not drawn yet.
+REX_MIDASM_HOOK(QuitArt, (PPCContext& c, void* r13)) {
+  using namespace quit_menu;
+  ready = false;
+  if (!(c.r3.u32 & 0xFF)) return;
+  u8* base = static_cast<u8*>(r13) - c.r13.u32;
+  u8* data = base + Load(base, 0x82CB280C + 20);
+  ready = PaintWord(data + 0x4C0000) && PaintWord(data + 0x500000);  // menutitle05a (silver), 05b (selected)
+  if (!ready) REXLOG_WARN("Main menu: QUIT left out, the menu's pictures are not as expected");
+}
+REX_MIDASM_AT(QuitArt, 0x823118F4, before, ctx, r13);
+
+// The menu is about to create its entries.
+REX_MIDASM_HOOK(QuitPlaceRows, (PPCContext& c, void* r31)) {
+  using namespace quit_menu;
+  selected = pending = false;
+  if (!ready) return;
+  u8* base = static_cast<u8*>(r31) - c.r31.u32;
+  for (u32 i = kFirst; i <= kLast; ++i) Place(base, i, kTop + kStep * (i - kFirst));
+}
+REX_MIDASM_AT(QuitPlaceRows, 0x8231972C, before, ctx, r31);
+
+// The entries exist (r31: 2080 bytes before the first).
+REX_MIDASM_HOOK(QuitCreate, (PPCContext& c, void* r31)) {
+  using namespace quit_menu;
+  if (!ready) return;
+  u8* base = static_cast<u8*>(r31) - c.r31.u32;
+  if (!item) {
+    constexpr char kHelp[] = "Quit the game and return to Windows.", kQuestion[] = "Quit the game?";
+    constexpr char kHelpJp[] = "\x83\x51\x81\x5b\x83\x80\x82\xf0\x8f\x49\x97\xb9\x82\xb5\x82\xdc\x82\xb7\x81\x42";
+    constexpr char kQuestionJp[] = "\x83\x51\x81\x5b\x83\x80\x82\xf0\x8f\x49\x97\xb9\x82\xb5\x82\xdc\x82\xb7\x82\xa9\x81\x48";
+    const u32 memory = REX_RUNTIME()->GetGuestHeap().SystemHeapAlloc(kItemSize + 256, 16);
+    if (!memory) {
+      ready = false;
+      return;
+    }
+    const bool english = onechanz::Settings().english.Get();
+    help_text = memory + kItemSize, question_text = help_text + 128;
+    std::snprintf(reinterpret_cast<char*>(base + help_text), 128, "%s", english ? kHelp : kHelpJp);
+    std::snprintf(reinterpret_cast<char*>(base + question_text), 128, "%s", english ? kQuestion : kQuestionJp);
+    item = memory;
+  }
+  std::memcpy(base + item, base + c.r31.u32 + 6 * kItemSize, kItemSize);
+  const u32 from = kSprites + kLast * kSpriteSize, to = kSprites + kSpare * kSpriteSize;
+  std::memcpy(base + to, base + from, kSpriteSize);
+  Place(base, kSpare, kTop + kStep * 6);
+  for (u32 v = 0; v < 4; ++v) StoreF(base, to + 36 * v + 16, LoadF(base, to + 36 * v + 16) + 9 * 32 / 512.f);  // row 5 -> 14
+  Call(c, base, sub_82308F70, item, kSpare);
+}
+REX_MIDASM_AT(QuitCreate, 0x82319754, before, ctx, r31);
+
+// The menu opens, on one of the game's entries.
+REX_MIDASM_HOOK(QuitOpen, (PPCContext& c, void* r30)) {
+  using namespace quit_menu;
+  selected = pending = false;
+  if (!ready || !item) return;
+  u8* base = static_cast<u8*>(r30) - c.r30.u32;
+  Mark(base, item, false);
+  StoreF(base, item + 2024, 0);
+}
+REX_MIDASM_AT(QuitOpen, 0x8231997C, before, ctx, r30);
+
+// Each frame after the game's own entries: update, copy for drawing, draw.
+REX_MIDASM_HOOK(QuitUpdate, (PPCContext& c, void* r30)) {
+  using namespace quit_menu;
+  if (!ready || !item) return;
+  u8* base = static_cast<u8*>(r30) - c.r30.u32;
+  Call(c, base, sub_823066C8, item, Load(base, 0x82C8893C));
+}
+REX_MIDASM_AT(QuitUpdate, 0x82319A1C, before, ctx, r30);
+REX_MIDASM_HOOK(QuitCopy, (PPCContext& c, void* r29)) {
+  using namespace quit_menu;
+  if (ready && item) Call(c, static_cast<u8*>(r29) - c.r29.u32, sub_82309750, item);
+}
+REX_MIDASM_AT(QuitCopy, 0x8231A28C, before, ctx, r29);
+REX_MIDASM_HOOK(QuitDraw, (PPCContext& c, void* r29)) {
+  using namespace quit_menu;
+  if (ready && item) Call(c, static_cast<u8*>(r29) - c.r29.u32, sub_82309810, item);
+}
+REX_MIDASM_AT(QuitDraw, 0x8231A2E0, before, ctx, r29);
+
+// Choosing (r26 pressed buttons, r25 repeating up 1 / down 2). QUIT follows OPTION and wraps to STORY.
+REX_MIDASM_BRANCH(QuitChoose, (PPCContext& c, void* r30)) {
+  using namespace quit_menu;
+  if (!ready || !item) return false;
+  const u32 menu = c.r30.u32, cursor = menu + kCursor;
+  u8* base = static_cast<u8*>(r30) - menu;
+  const bool ok = c.r26.u32 & 0x1010, back = c.r26.u32 & 0x2000, up = c.r25.u32 & 1, down = c.r25.u32 & 2;
+  if (!selected) {
+    if (ok || back || !(up ? Load(base, cursor) == 0 : down && Load(base, cursor) == 5)) return false;
+    Sound(c, base, 1);
+    Mark(base, menu + kItems + kItemSize * Load(base, cursor), false);
+    Mark(base, item, true);
+    selected = true;
+    return true;
+  }
+  // The help line, changed as sub_8230F5A0 does it: hidden (0) at once, else queued behind the old one's
+  // fade (5). Text 0 stands for QUIT's; QuitHelp puts it in.
+  const u32 shown = Load(base, kHelpState);
+  if (!shown && Load(base, kHelpShown)) {
+    Store(base, kHelpShown, 0);
+    Call(c, base, sub_8230F4D0, help_text);
+  } else if (shown && Load(base, kHelpShown) && !(shown == 5 && !Load(base, kHelpNext))) {
+    Store(base, kHelpNext, 0);
+    Store(base, kHelpState, 5);
+  }
+  if (ok) {
+    Store(base, menu + kState, 7);
+    Call(c, base, sub_822F26B8, menu + kBox, question_text, 3, 0);
+    Store(base, menu + kAskAnswer, 1);
+    Sound(c, base, 6);
+    pending = true;
+  } else if (back) {
+    return false;  // the game's "Return to the title screen?"
+  } else if (up || down) {
+    Sound(c, base, 1);
+    Mark(base, item, false);
+    Store(base, cursor, up ? 5 : 0);
+    Mark(base, menu + kItems + kItemSize * Load(base, cursor), true);
+    selected = false;
+  }
+  return true;
+}
+REX_MIDASM_AT(QuitChoose, 0x82319DEC, before, 0x8231A22C, ctx, r30);
+
+// The queued help text comes up.
+REX_MIDASM_HOOK(QuitHelp, (PPCContext& c, void* r31)) {
+  using namespace quit_menu;
+  u8* base = static_cast<u8*>(r31) - c.r31.u32;
+  if (selected && !Load(base, kHelpShown)) c.r3.u64 = help_text;
+}
+REX_MIDASM_AT(QuitHelp, 0x8230EFC8, before, ctx, r31);
+
+// The question is answered (1: yes). Either way close the box as for a "no" to the title screen.
+REX_MIDASM_BRANCH(QuitAnswer, (PPCContext& c, void* r30)) {
+  using namespace quit_menu;
+  if (!pending) return false;
+  pending = false;
+  if (Load(static_cast<u8*>(r30) - c.r30.u32, c.r30.u32 + kAnswer) == 1) rex::app::RequestShutdown(0);
+  return true;
+}
+REX_MIDASM_AT(QuitAnswer, 0x8231A16C, before, 0x8231A1C4, ctx, r30);
+
+// The sparks on the selected entry.
+REX_MIDASM_BRANCH(QuitSparks, (PPCContext& c, void* r30)) {
+  using namespace quit_menu;
+  if (!selected) return false;
+  Call(c, static_cast<u8*>(r30) - c.r30.u32, sub_823095F0, item);
+  return true;
+}
+REX_MIDASM_AT(QuitSparks, 0x8231A22C, before, 0x8231A240, ctx, r30);

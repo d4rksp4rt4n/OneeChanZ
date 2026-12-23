@@ -47,6 +47,7 @@ frame rate, fixes for glitches, and options that make sense on a PC.
 ### Quality of Life
 - **Faster start:** Skips the storage device question and the "Loading complete" box, and closes the "Loading"
   box as soon as the save is loaded instead of after at least 3 seconds.
+- **Quit from the main menu:** A new QUIT option below OPTION closes the game, after asking first.
 - **Launcher:** Installs the game files and DLC and changes every option before the game starts. It can be turned off
   to start the game directly.
 - **DLC support:** Aya & Saki, costumes and accessories work, installed from your own packages.
@@ -170,6 +171,7 @@ changed.
     from the previous frame, so it sometimes read characters in the middle of their ground check. The hook clears
     the flag before each request.
   - `SkipStorageBoxes` and `ShortBootLoadingBox` shorten the start. Save and load errors still show.
+  - The `quit_menu` hooks add QUIT to the main menu, with letters taken from the menu's own pictures.
   - The text hooks space letters by their width (`onechanz.proportional_text = false` turns them off).
 
 - **`src/english.cpp`** and **`translation/english.bin`**: Build the English files from the player's own game files.
@@ -202,7 +204,6 @@ The launcher and the setup (*Install DLC*) extract each package to
 
 - Shadows get sharper with the internal resolution, but the game sets their base size.
 - The game runs at 60 FPS at most: its logic advances a fixed step per frame, so a higher rate would speed it up.
-- The main menu has no QUIT option yet. Press Alt+F4 or close the window to leave the game.
 
 ## License
 MIT for the code in this repository. The build also uses libmspack (LGPL 2.1), from the ReXGlue SDK's source. This is not an official product, and it is not affiliated with the game's publisher.
