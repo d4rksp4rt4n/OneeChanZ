@@ -24,6 +24,7 @@ rex::Result<void> RegisterSettings(rex::SettingsRegistry& registry) { return reg
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <utility>
 #include <rex/app/app.h>
 #include <rex/kernel/heap.h>
 #include <rex/kernel/title_runtime.h>
@@ -478,3 +479,18 @@ REX_MIDASM_BRANCH(QuitSparks, (PPCContext& c, void* r30)) {
   return true;
 }
 REX_MIDASM_AT(QuitSparks, 0x8231A22C, before, 0x8231A240, ctx, r30);
+
+// Vlad's head and body models both hold his cap: the same two parts (906 indices of trim, 1452 of cap and
+// star), with the head's drawn first. The game places the two models with different matrix math, so the
+// depths differ by rounding and the copies flicker through each other. Draw only the body's, and the
+// head's when the body's has not been drawn since the last time.
+// sub_8251F6B8 draws a part from first index r6 with r7 indices.
+REX_MIDASM_BRANCH(SkipSecondCap, (PPCRegister& r6, PPCRegister& r7)) {
+  static bool body_drawn[2];
+  const int part = r7.u32 == 906 ? 0 : r7.u32 == 1452 ? 1 : -1;
+  if (part < 0) return false;
+  if (r6.u32 == (part ? 9534u : 8628u)) body_drawn[part] = true;
+  if (r6.u32 != (part ? 31272u : 30366u)) return false;
+  return std::exchange(body_drawn[part], false);
+}
+REX_MIDASM_AT(SkipSecondCap, 0x8251F734, before, 0x8251F738, r6, r7);
