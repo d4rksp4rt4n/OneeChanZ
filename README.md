@@ -143,6 +143,9 @@ directly. Hold **Shift** while starting it, or run it with `--launcher`, to see 
 that many levels blurrier, which stops the floor and fences shimmering in the distance. Mip-less UI art
 is left alone; mipped full-screen art (loading screens) gets slightly softer. *Distance blur* in the launcher.
 
+`gpu.xenos.shadow_softness = 1` (patched SDK, `patches\0009`) keeps the edges of the characters' shadows as soft as
+on the console at any internal resolution, and smooths them. 0 gives hard edges, up to 4 makes them wider.
+
 `gpu.xenos.present_effect` (patched SDK, `patches\0007`) picks how the picture is scaled to the screen: `bilinear`, `fsr`
 (AMD FSR 1, sharp edges from a lower resolution) or `cas` (AMD CAS). *Upscaling* and *Sharpness* in the launcher.
 
@@ -209,8 +212,9 @@ changed.
   - `0007` adds `gpu.xenos.present_effect` (`bilinear`, `cas` or `fsr`): AMD FidelityFX CAS and FSR 1 scaling. D3D12 only.
   - `0008` adds `ui.achievement_toasts` (on by default), so the game can hide ReXGlue's unlock pop-up while
     RecompLauncher shows its own.
+  - `0009` adds `gpu.xenos.shadow_softness`: smooth shadow edges, whatever the internal resolution. D3D12 only.
 
-  Except `0002` and `0003`, they come from [OneeVorteX](https://github.com/d4rksp4rt4n/OneeVorteX), the port of
+  Except `0002`, `0003` and `0009`, they come from [OneeVorteX](https://github.com/d4rksp4rt4n/OneeVorteX), the port of
   *Onechanbara: Bikini Samurai Squad*.
 
 - **`config/onechanz.toml`**: The default settings, including XInput first for controllers and all content licenses enabled,

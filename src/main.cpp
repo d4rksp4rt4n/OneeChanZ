@@ -46,6 +46,9 @@ class OnechanZApp : public rex::app::TitleApp {
         // Textures with their own mips sample this many levels blurrier: the floor and fences
         // shimmered in the distance even at 3x. Mip-less UI art is left alone (SDK patch 0002).
         {"gpu.xenos.texture_lod_bias", "2.2"},
+        // The shadow filter shrinks with the internal resolution, which leaves hard edges. Keep the
+        // console's width, smoothed (SDK patch 0009).
+        {"gpu.xenos.shadow_softness", "1"},
         {"hid.drivers", "xinput,sdl3"},                // XInput keeps the pad after alt-tab
         {"kernel.license_mask", "4294967295"},         // installed DLC counts as owned
     };

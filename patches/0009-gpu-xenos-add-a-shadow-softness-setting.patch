@@ -1,0 +1,88 @@
+From 8a942827f9b0b65513cae1a15ccbea4a005c31fb Mon Sep 17 00:00:00 2001
+From: d4rksp4rt4n <207895001+d4rksp4rt4n@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 13:40:46 -0300
+Subject: [PATCH] gpu/xenos: add a shadow softness setting
+
+Shadow filters fetch several half-texel-offset samples of the shadow map at
+one explicit LOD. Those offsets shrink with the draw resolution, which leaves
+hard shadow edges. gpu.xenos.shadow_softness spaces them in guest texels and
+shifts them in a 2x2 pixel pattern to smooth out the steps. D3D12 only.
+---
+ .../pipeline/shader/dxbc_translator_fetch.cpp | 30 +++++++++++++++++--
+ src/gpu/xenos/xenos_settings.h                |  4 +++
+ 2 files changed, 32 insertions(+), 2 deletions(-)
+
+diff --git a/src/gpu/xenos/pipeline/shader/dxbc_translator_fetch.cpp b/src/gpu/xenos/pipeline/shader/dxbc_translator_fetch.cpp
+index f7bf879..8715523 100644
+--- a/src/gpu/xenos/pipeline/shader/dxbc_translator_fetch.cpp
++++ b/src/gpu/xenos/pipeline/shader/dxbc_translator_fetch.cpp
+@@ -665,6 +665,20 @@ void DXBCShaderTranslator::ProcessTextureFetchInstruction(
+         break;
+     }
+   }
++  // gpu.xenos.shadow_softness. Shadow filters compare several half-texel-offset samples of the shadow
++  // map, fetched at one explicit LOD. Space the samples in guest texels whatever the draw resolution,
++  // and shift them by a quarter of their spacing in a 2x2 pixel pattern to smooth out the steps.
++  const f32 shadow_softness =
++      IsPixelShader() && instr.opcode == FetchOpcode::kTextureFetch &&
++              instr.dimension == xenos::FetchOpDimension::k2D &&
++              instr.attributes.use_register_lod && !instr.attributes.use_computed_lod &&
++              !instr.attributes.unnormalized_coordinates
++          ? static_cast<f32>(settings_.shadow_softness.Get())
++          : 0.0f;
++  if (shadow_softness > 0.0f) {
++    offsets[0] = (instr.attributes.offset_x - 0.25f) * shadow_softness + 1.5f / 1024.0f;
++    offsets[1] = (instr.attributes.offset_y - 0.25f) * shadow_softness + 1.5f / 1024.0f;
++  }
+   u32 offsets_not_zero = 0b000;
+   for (u32 i = 0; i < 3; ++i) {
+     if (offsets[i] != 0.0f) {
+@@ -764,7 +778,7 @@ void DXBCShaderTranslator::ProcessTextureFetchInstruction(
+                 dxbc::Src::R(size_and_is_3d_temp));
+     }
+   }
+-  u32 revert_resolution_scale_axes = options_.scaled_texture_offsets
++  u32 revert_resolution_scale_axes = options_.scaled_texture_offsets && !(shadow_softness > 0.0f)
+                                          ? static_cast<u32>(draw_resolution_scale_x_ > 1) |
+                                                (static_cast<u32>(draw_resolution_scale_y_ > 1) << 1)
+                                          : 0;
+@@ -927,8 +941,20 @@ void DXBCShaderTranslator::ProcessTextureFetchInstruction(
+       if (normalized_components_with_offsets) {
+         REX_ASSERT((size_needed_components & normalized_components_with_offsets) ==
+                    normalized_components_with_offsets);
++        if (shadow_softness > 0.0f) {
++          // Pixel centers are at 0.5: the fraction of half the position is 0.25 or 0.75.
++          in_position_used_ |= 0b0011;
++          a_.OpMul(dxbc::Dest::R(coord_and_sampler_temp, 0b0011),
++                   dxbc::Src::V1D(in_reg_ps_position_), dxbc::Src::LF(0.5f));
++          a_.OpFrc(dxbc::Dest::R(coord_and_sampler_temp, 0b0011),
++                   dxbc::Src::R(coord_and_sampler_temp));
++          a_.OpMAd(dxbc::Dest::R(coord_and_sampler_temp, 0b0011),
++                   dxbc::Src::R(coord_and_sampler_temp), dxbc::Src::LF(0.5f * shadow_softness),
++                   offsets_src);
++        }
+         a_.OpDiv(dxbc::Dest::R(coord_and_sampler_temp, normalized_components_with_offsets),
+-                 offsets_src, dxbc::Src::R(size_and_is_3d_temp));
++                 shadow_softness > 0.0f ? dxbc::Src::R(coord_and_sampler_temp) : offsets_src,
++                 dxbc::Src::R(size_and_is_3d_temp));
+         if (normalized_components_with_scaled_offsets) {
+           a_.OpAnd(dxbc::Dest::R(coord_and_sampler_temp, 0b1000),
+                    LoadSystemConstant(SystemConstants::Index::kTexturesResolutionScaled,
+diff --git a/src/gpu/xenos/xenos_settings.h b/src/gpu/xenos/xenos_settings.h
+index 630a30e..997db9e 100644
+--- a/src/gpu/xenos/xenos_settings.h
++++ b/src/gpu/xenos/xenos_settings.h
+@@ -122,6 +122,10 @@ class XenosSettings : public SettingOwner {
+   REX_SETTING(f64, texture_lod_bias, 0.0,
+               "Added to the mip level of textures that have their own mips (positive is blurrier and shimmers less)",
+               Range{-2.0, 4.0}, kRequiresRestart);
++  REX_SETTING(f64, shadow_softness, 0.0,
++              "Width of the title's shadow filter relative to the console's, smoothed (1 is the "
++              "same width at any draw resolution, 0 leaves the filter alone)",
++              Range{0.0, 4.0}, kRequiresRestart);
+   REX_SETTING(bool, log_samplers, false,
+               "Log each distinct texture sampler state (format, filters, mip count) once");
+   REX_SETTING(std::string, skip_pixel_shaders, "",
+-- 
+2.56.0.windows.2
+

@@ -20,6 +20,8 @@ generate_missing_mips = true
 readback_resolve = "fast"
 # Patched SDK (0002): extra mip bias for textures that have mips. Less distant shimmer, softer textures.
 texture_lod_bias = 2.2
+# Patched SDK (0009): width of the characters' shadow edges, 1 = as soft as on the console, 0 = hard edges.
+shadow_softness = 1.0
 
 [hid]
 # XInput reads the pad regardless of window focus (SDL dropped it after alt-tab). SDL stays as fallback.
