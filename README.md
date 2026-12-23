@@ -1,5 +1,7 @@
 # OneeChanZ
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 A native PC port of the Xbox 360 game *Onechanbara Z Kagura* (title ID `445007F4`), built by statically
 recompiling the game's executable with the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk), and
 playable in English.
@@ -56,6 +58,9 @@ frame rate, fixes for glitches, and options that make sense on a PC.
 - **Controller or keyboard:** Xbox controllers work as they are, and the keyboard can act as a controller, with
   keys you can change.
 - **PC wording:** In English, messages say "this PC" instead of "the Xbox 360 console".
+- **Recomp Achievements:** Started from RecompLauncher, the game hands it its achievements and each unlock as it
+  happens, through the [Recomp Achievements](https://github.com/elripalda/RecompAchievements) library. Outside the
+  launcher it does nothing.
 
 ## What you need
 - Windows 10/11 x64 with about 22 GB free, and a GPU with Direct3D 12.
@@ -87,7 +92,19 @@ asks you to allow it.
 On the *Play* page, **Open the game launcher** opens the game's own launcher with the same options. **Desktop shortcut** puts an
 OneeChanZ icon on your desktop that starts the game.
 
-Manual build:
+### With RecompLauncher
+
+[RecompLauncher](https://recomplauncher.com) runs the same setup without its window (`OneeChanZSetup.exe --prepare`):
+pick your disc image or extracted folder, the title update, and your DLC packages if you have them, tick Microsoft's
+license for the build tools, and it builds the source of that release (its `setup-v` tag). It needs the
+[Visual C++ runtime](https://aka.ms/vc14/vc_redist.x64.exe) installed first, since its installer asks for administrator
+rights. Play starts the game through `OneeChanZSetup.exe --play`, and the options below are on the launcher's page for
+the game. Windows only: the build uses PowerShell and Windows tools.
+
+`setup\package.ps1` builds the setup and packs the release zip with `recomplauncher.json` in it.
+
+### Manual build
+
 
 ```powershell
 .\get-toolchain.ps1 -AcceptMicrosoftLicense   # first time: the portable toolchain into ..\tools\toolchain
@@ -190,6 +207,8 @@ changed.
   - `0006` adds `gpu.xenos.skip_transfers_under_overwriting_rectangles` (on by default), which skips copying areas of the
     frame that a draw fully overwrites. It needs `gpu.xenos.async_shader_compilation = false`, the default here.
   - `0007` adds `gpu.xenos.present_effect` (`bilinear`, `cas` or `fsr`): AMD FidelityFX CAS and FSR 1 scaling. D3D12 only.
+  - `0008` adds `ui.achievement_toasts` (on by default), so the game can hide ReXGlue's unlock pop-up while
+    RecompLauncher shows its own.
 
   Except `0002` and `0003`, they come from [OneeVorteX](https://github.com/d4rksp4rt4n/OneeVorteX), the port of
   *Onechanbara: Bikini Samurai Squad*.
@@ -209,5 +228,5 @@ The launcher and the setup (*Install DLC*) extract each package to
 - The game runs at 60 FPS at most: its logic advances a fixed step per frame, so a higher rate would speed it up.
 
 ## License
-MIT for the code in this repository. The build also uses libmspack (LGPL 2.1), from the ReXGlue SDK's source. This is not an official product, and it is not affiliated with the game's publisher.
+MIT for the code in this repository. The build also uses libmspack (LGPL 2.1), from the ReXGlue SDK's source, and the Recomp Achievements library, downloaded when building, under its own license. This is not an official product, and it is not affiliated with the game's publisher.
 **You need to own the game.**
