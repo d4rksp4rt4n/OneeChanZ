@@ -10,6 +10,9 @@ This repository holds only the port's own code and the translation. It contains 
 own copy of the game. The C++ that ReXGlue generates from `default.xex` is a translation of the game
 and is git-ignored (`generated/`); never commit or share it, or anything from the disc or the DLC.
 
+> **This is the Xbox 360 version.** The extras from the PS3 release, *Onechanbara Z Kagura with NoNoNo!* (NoNoNo as a
+> playable character and her outfits), are not included and not planned: that version uses a different engine and file formats.
+
 ## Features & Improvements
 
 OneeChanZ improves the original Xbox 360 release with an English translation, better graphics, a steady
