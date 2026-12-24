@@ -232,6 +232,8 @@ The launcher and the setup (*Install DLC*) extract each package to
 
 ## Known limits
 
+- The first time you play, expect a few short stutters: shaders compile the first time each one is needed. They are saved,
+  so later sessions load them at startup.
 - Shadows get sharper with the internal resolution, but the game sets their base size.
 - The game runs at 60 FPS at most: its logic advances a fixed step per frame, so a higher rate would speed it up.
 
