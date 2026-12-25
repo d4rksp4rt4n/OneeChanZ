@@ -1,6 +1,6 @@
 # OneeChanZ
 <img width="1920" height="620" alt="oneechanz-header" src="https://github.com/user-attachments/assets/88d9a934-e06e-428c-add2-d2b52654d50d" />
-<a href="https://recomplauncher.com/game/OneeChanZ"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+<a href="https://recomplauncher.com/game/oneechanz"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 A native PC port of the Xbox 360 game *Onechanbara Z Kagura* (title ID `445007F4`), built by statically
 recompiling the game's executable with the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk), and
