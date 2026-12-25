@@ -142,6 +142,8 @@ directly. Hold **Shift** while starting it, or run it with `--launcher`, to see 
 
 `gpu.xenos.readback_resolve = "fast"` is required (`full` also works, `some` does not): without it the 3D renders almost black
 (Xenia has the same problem, game-compatibility issue 984). It is the lightest mode that lights the scene.
+`gpu.xenos.readback_resolve_max_length = 4096` (patched SDK, `patches\0011`) copies back only the 4 KB picture the game reads,
+instead of every frame-sized one. 0 copies them all, which is slower and looks the same.
 
 `gpu.xenos.texture_lod_bias = 2.2` (patched SDK, `patches\0002`) samples textures that have their own mips
 that many levels blurrier, which stops the floor and fences shimmering in the distance. Mip-less UI art
@@ -217,8 +219,10 @@ changed.
   - `0008` adds `ui.achievement_toasts` (on by default), so the game can hide ReXGlue's unlock pop-up while
     RecompLauncher shows its own.
   - `0009` adds `gpu.xenos.shadow_softness`: smooth shadow edges, whatever the internal resolution. D3D12 only.
+  - `0010` picks the high-performance graphics card on PCs with two, such as gaming laptops. D3D12 only.
+  - `0011` adds `gpu.xenos.readback_resolve_max_length`, which limits what is copied from the GPU to the CPU each frame.
 
-  Except `0002`, `0003` and `0009`, they come from [OneeVorteX](https://github.com/d4rksp4rt4n/OneeVorteX), the port of
+  Except `0002`, `0003`, `0009` and `0011`, they come from [OneeVorteX](https://github.com/d4rksp4rt4n/OneeVorteX), the port of
   *Onechanbara: Bikini Samurai Squad*.
 
 - **`config/onechanz.toml`**: The default settings, including XInput first for controllers and all content licenses enabled,

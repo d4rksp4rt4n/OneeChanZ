@@ -18,6 +18,8 @@ vblank_rate = 0
 generate_missing_mips = true
 # Required: the 3D is near black without it. "fast" and "full" work, "some" does not.
 readback_resolve = "fast"
+# Patched SDK (0011): the game reads only a 4 KB picture, so larger ones are not copied back. 0 copies all.
+readback_resolve_max_length = 4096
 # Patched SDK (0002): extra mip bias for textures that have mips. Less distant shimmer, softer textures.
 texture_lod_bias = 2.2
 # Patched SDK (0009): width of the characters' shadow edges, 1 = as soft as on the console, 0 = hard edges.

@@ -43,6 +43,8 @@ class OnechanZApp : public rex::app::TitleApp {
         // The game reads GPU-written data on the CPU (HDR exposure): without it the 3D is near black.
         // Xenia compat issue 984. "full" and "fast" light the scene; "some" does not. "fast" is quicker.
         {"gpu.xenos.readback_resolve", "fast"},
+        // It reads only a 32x32 picture for that, 4 KB, so skip the other 40-80 MB a frame (SDK patch 0011).
+        {"gpu.xenos.readback_resolve_max_length", "4096"},
         // Textures with their own mips sample this many levels blurrier: the floor and fences
         // shimmered in the distance even at 3x. Mip-less UI art is left alone (SDK patch 0002).
         {"gpu.xenos.texture_lod_bias", "2.2"},
