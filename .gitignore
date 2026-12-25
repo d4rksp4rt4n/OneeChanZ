@@ -10,5 +10,6 @@ run*.err
 # Setup launcher build output (shared on the Releases page)
 setup/*.exe
 setup/*.zip
+setup/*.7z
 try_*
 run_play.*

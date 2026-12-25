@@ -23,8 +23,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyProduct("OneeChanZ")]
 [assembly: System.Reflection.AssemblyCompany("OneeChanZ project")]
 [assembly: System.Reflection.AssemblyCopyright("MIT License, github.com/d4rksp4rt4n/OneeChanZ")]
-[assembly: System.Reflection.AssemblyVersion(Setup.Version + ".0.0")]
-[assembly: System.Reflection.AssemblyFileVersion(Setup.Version + ".0.0")]
+[assembly: System.Reflection.AssemblyVersion(Setup.Version + ".0")]
+[assembly: System.Reflection.AssemblyFileVersion(Setup.Version + ".0")]
 [assembly: System.Reflection.AssemblyInformationalVersion(Setup.Version)]
 
 
@@ -109,7 +109,7 @@ class NavButton : Button
 
 class Setup : Form
 {
-    public const string Version = "1.1";
+    public const string Version = "1.1.1";
     const string RepoUrl = "https://github.com/d4rksp4rt4n/OneeChanZ.git";
     // SHA-1 of default.xexp in the title update (0.0.2.3) the port is built for.
     const string UpdateSha1 = "27681C6906E19ED2A3E3038F14669D3D59E64DC4";
