@@ -1,0 +1,79 @@
+From 636c21ea56d5f19ee0de09e07bbe602f95e5e8fd Mon Sep 17 00:00:00 2001
+From: d4rksp4rt4n <207895001+d4rksp4rt4n@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 14:01:10 -0300
+Subject: [PATCH] kernel: don't pile up a timer's undelivered APCs
+
+NtSetTimerEx with a completion routine queued a new APC at every expiry, each
+in its own 4 KB page of the system heap. A thread that re-arms the timer but
+never waits alertably left them there: 60 a second fill the 256 MB heap in
+about 18 minutes, after which threads can't be created. On the console a timer
+has one APC, which isn't queued again while it's still queued.
+---
+ include/rex/kernel/object/kernel_thread.h |  5 +++++
+ src/kernel/kernel_thread.cpp              | 17 +++++++++++++++++
+ src/kernel/object/timer_object.cpp        |  5 ++++-
+ 3 files changed, 26 insertions(+), 1 deletion(-)
+
+diff --git a/include/rex/kernel/object/kernel_thread.h b/include/rex/kernel/object/kernel_thread.h
+index c0716b6..f2d1963 100644
+--- a/include/rex/kernel/object/kernel_thread.h
++++ b/include/rex/kernel/object/kernel_thread.h
+@@ -228,6 +228,11 @@ class REX_KERNEL_API KernelThread : public ICallingThread, public rex::NonCopyab
+ 
+   void EnqueueAPC(u32 normal_routine, u32 normal_context, u32 arg1, u32 arg2);
+ 
++  /**
++   * Reports whether an APC from EnqueueAPC with this routine and context is still undelivered.
++   */
++  bool HasQueuedAPC(u32 normal_routine, u32 normal_context);
++
+   i32 GetPriority() const { return priority_; }
+ 
+   i32 GetHostPriority();
+diff --git a/src/kernel/kernel_thread.cpp b/src/kernel/kernel_thread.cpp
+index 9fa8373..08ccbba 100644
+--- a/src/kernel/kernel_thread.cpp
++++ b/src/kernel/kernel_thread.cpp
+@@ -753,6 +753,23 @@ void KernelThread::EnqueueAPC(u32 normal_routine, u32 normal_context, u32 arg1,
+   thread_->QueueUserCallback([]() {});
+ }
+ 
++bool KernelThread::HasQueuedAPC(u32 normal_routine, u32 normal_context) {
++  auto* mem = GetAddressSpace();
++  auto* ctx = kernel::ThreadState::Get()->GetContext();
++  auto kthread = GetGuestObject<X_KTHREAD>();
++  auto old_irql = kernel::xboxkrnl::KeKfAcquireSpinLock(*mem, ctx, &kthread->apc_lock);
++  bool queued = false;
++  for (auto&& apc : kthread->apc_lists[1].IterateForward(mem)) {
++    if (apc.kernel_routine == XAPC::kDummyKernelRoutine && apc.normal_routine == normal_routine &&
++        apc.normal_context == normal_context) {
++      queued = true;
++      break;
++    }
++  }
++  kernel::xboxkrnl::KeKfReleaseSpinLock(*mem, ctx, &kthread->apc_lock, old_irql);
++  return queued;
++}
++
+ bool KernelThread::HasPendingAPCs() {
+   auto* ctx = thread_state_->GetContext();
+   auto kthread = GetGuestObject<X_KTHREAD>();
+diff --git a/src/kernel/object/timer_object.cpp b/src/kernel/object/timer_object.cpp
+index 1b6f47a..8b27c17 100644
+--- a/src/kernel/object/timer_object.cpp
++++ b/src/kernel/object/timer_object.cpp
+@@ -105,7 +105,10 @@ X_STATUS TimerObject::Set(TitleRuntime& runtime, i64 due_time, u32 period_ms, u3
+     dispatcher.Post([runtime, thread_id, routine, routine_arg, time_low, time_high] {
+       REXSYS_DEBUG("Timer enqueuing APC to {:08X}({:08X}, {:08X}, {:08X})", routine, routine_arg,
+                    time_low, time_high);
+-      if (auto thread = runtime->GetThreadRegistry().Find(thread_id)) {
++      // A timer has a single APC on the console, which isn't queued again before it's delivered. A
++      // thread that never waits alertably would pile them up until the system heap is full.
++      auto thread = runtime->GetThreadRegistry().Find(thread_id);
++      if (thread && !thread->HasQueuedAPC(routine, routine_arg)) {
+         thread->EnqueueAPC(routine, routine_arg, time_low, time_high);
+       }
+     });
+-- 
+2.56.0.windows.2
+

@@ -221,8 +221,10 @@ changed.
   - `0009` adds `gpu.xenos.shadow_softness`: smooth shadow edges, whatever the internal resolution. D3D12 only.
   - `0010` picks the high-performance graphics card on PCs with two, such as gaming laptops. D3D12 only.
   - `0011` adds `gpu.xenos.readback_resolve_max_length`, which limits what is copied from the GPU to the CPU each frame.
+  - `0012` stops a game timer from filling the system memory in about 18 minutes, after which a level could load without its
+    characters.
 
-  Except `0002`, `0003`, `0009` and `0011`, they come from [OneeVorteX](https://github.com/d4rksp4rt4n/OneeVorteX), the port of
+  Except `0002`, `0003`, `0009`, `0011` and `0012`, they come from [OneeVorteX](https://github.com/d4rksp4rt4n/OneeVorteX), the port of
   *Onechanbara: Bikini Samurai Squad*.
 
 - **`config/onechanz.toml`**: The default settings, including XInput first for controllers and all content licenses enabled,
