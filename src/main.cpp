@@ -9,6 +9,7 @@
 #include <rex/app/title_app.h>
 #include <rex/kernel/title_runtime.h>
 #include <rex/logging/log_category.h>
+#include <rex/path_settings.h>
 #include <rex/platform.h>
 #include <rex/settings_registry.h>
 #include <rex/xam/achievement_manager.h>
@@ -21,6 +22,7 @@
 #include "english.h"
 #include "launcher.h"
 #include "port_settings.h"
+#include "save_backup.h"
 
 class OnechanZApp : public rex::app::TitleApp {
  public:
@@ -119,6 +121,8 @@ int OnechanZMain(OnechanZApp& app, const rex::CLIArgList& args) {
 #endif
     show |= app.force_launcher;
     if (!show || onechanz::RunLauncher(app)) {
+      if (auto done = onechanz::BackUpSaves(REX_PATHS().user_root.Get()); !done.empty())
+        REXLOG_INFO("{}", done);
       if (app.LaunchTitle()) app.Run();
     } else if (!rex::app::IsShutdownRequested()) {
       rex::app::RequestShutdown(0);

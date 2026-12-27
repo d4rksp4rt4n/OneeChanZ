@@ -4,11 +4,12 @@
 // runtime, the OneeChanZ source, the patched ReXGlue SDK (build-sdk.ps1), the game
 // files from the disc image (rexglue vfs dump), the game build (build.ps1) and the options in
 // onechanz.toml. Built by build.bat with the .NET Framework 4 C# compiler that ships with Windows.
+// This file is the setup itself and its command line; SetupWindow.cs is the window and
+// SetupControls.cs its Controls tab.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -16,7 +17,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
-using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("OneeChanZ Setup")]
 [assembly: System.Reflection.AssemblyDescription("Builds the OneeChanZ PC port from your own game disc")]
@@ -26,88 +26,27 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyVersion(Setup.Version + ".0")]
 [assembly: System.Reflection.AssemblyFileVersion(Setup.Version + ".0")]
 [assembly: System.Reflection.AssemblyInformationalVersion(Setup.Version)]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]  // per-monitor DPI needs it
 
-
-// A CheckBox drawn as a switch (rounded track, knob right and accent red when on). Keyboard, focus and
-// accessibility stay the CheckBox's own.
-class Toggle : CheckBox
+// The settings in onechanz.toml the setup shows (the same ones as the game's own launcher).
+class Options
 {
-    public Toggle()
-    {
-        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-        Height = 26; Cursor = Cursors.Hand;
-    }
-    bool hot;
-    protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
-    protected override void OnCheckedChanged(EventArgs e) { Invalidate(); base.OnCheckedChanged(e); }
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        g.Clear(Parent.BackColor);
-        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        const int w = 34, h = 18;
-        int x = 2, y = (Height - h) / 2;
-        using (var track = new System.Drawing.Drawing2D.GraphicsPath())
-        {
-            track.AddArc(x, y, h, h, 90, 180); track.AddArc(x + w - h, y, h, h, 270, 180); track.CloseFigure();
-            Color on = Setup.Accent, off = Color.FromArgb(88, 82, 94);
-            if (hot) { on = ControlPaint.Light(on, 0.2f); off = ControlPaint.Light(off, 0.2f); }
-            if (!Enabled) { on = off = Color.FromArgb(60, 56, 64); }
-            using (var b = new SolidBrush(Checked ? on : off)) g.FillPath(b, track);
-        }
-        int k = h - 6;
-        using (var b = new SolidBrush(Setup.Fg)) g.FillEllipse(b, Checked ? x + w - k - 3 : x + 3, y + 3, k, k);
-        var text = new Rectangle(x + w + 8, 0, Width - x - w - 8, Height);
-        TextRenderer.DrawText(g, Text, Font, text, Enabled ? ForeColor : Setup.Dim,
-                              TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        if (Focused && ShowFocusCues)
-        {
-            var s = TextRenderer.MeasureText(g, Text, Font, text.Size, TextFormatFlags.NoPrefix);
-            ControlPaint.DrawFocusRectangle(g, new Rectangle(text.X - 2, (Height - s.Height) / 2 - 1, s.Width + 4, s.Height + 2));
-        }
-    }
+    public int Scale = 2;            // 1 to 3: 720p, 1440p, 4K
+    public int Filter = 5;           // anisotropic_override: -1 (game default) to 5 (16x)
+    public int Upscale;              // 0 bilinear, 1 FSR 1, 2 CAS
+    public int FsrSharp = 90, CasSharp;  // percent, each upscaler keeps its own
+    public int Aa;                   // 0 off, 1 FXAA, 2 FXAA extreme
+    public int Blur = 22;            // texture_lod_bias in tenths
+    public int Monitor;              // 0 or 1 the main one, then the others in Windows' order
+    public bool MuteBack;            // no sound while another window is in front
+    public bool English = true, Mips = true, Vsync = true, Fullscreen = true, Spacing = true, Keyboard, Coop, Launcher = true;
+    public Controls Controls = new Controls();
 }
 
-// A flat button whose text stays readable when disabled: WinForms greys it into the dark background.
-class FlatButton : Button
-{
-    public bool Primary;
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        if (Enabled) { base.OnPaint(e); return; }
-        var r = new Rectangle(0, 0, Width - 1, Height - 1);
-        e.Graphics.Clear(Parent.BackColor);
-        using (var b = new SolidBrush(Primary ? Color.FromArgb(84, 32, 42) : Setup.Card)) e.Graphics.FillRectangle(b, r);
-        using (var p = new Pen(Primary ? Color.FromArgb(84, 32, 42) : Color.FromArgb(60, 50, 64))) e.Graphics.DrawRectangle(p, r);
-        TextRenderer.DrawText(e.Graphics, Text, Font, r, Setup.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-    }
-}
+enum DlcState { New, Installed }
+class Package { public string File, Name, Display; public DlcState State; }
 
-// A sidebar entry: highlighted with an accent bar while its page is shown.
-class NavButton : Button
-{
-    bool selected, hot;
-    public bool Selected { get { return selected; } set { selected = value; Invalidate(); } }
-    public NavButton()
-    {
-        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-        Cursor = Cursors.Hand; TabStop = true;
-    }
-    protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        g.Clear(selected ? Setup.Card : hot ? Color.FromArgb(28, 24, 32) : Setup.SideBg);
-        if (selected) using (var b = new SolidBrush(Setup.Accent)) g.FillRectangle(b, 0, 0, 4, Height);
-        TextRenderer.DrawText(g, Text, Font, new Rectangle(22, 0, Width - 22, Height), selected ? Setup.Fg : Setup.Dim,
-                              TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-        if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, new Rectangle(6, 4, Width - 12, Height - 8));
-    }
-}
-
-class Setup : Form
+class Setup
 {
     public const string Version = "1.1.1";
     const string RepoUrl = "https://github.com/d4rksp4rt4n/OneeChanZ.git";
@@ -115,57 +54,52 @@ class Setup : Form
     const string UpdateSha1 = "27681C6906E19ED2A3E3038F14669D3D59E64DC4";
     // SHA-1 of the supported default.xex after its header (the header differs between dumps).
     const string XexImageSha1 = "82FD2AA3EDAB7E49D515031A1D5C4E8357C9D8EB";
-    const string MsLicense = "https://go.microsoft.com/fwlink/?LinkId=2086102";
+    public const string MsLicense = "https://go.microsoft.com/fwlink/?LinkId=2086102";
     const long NeededBytes = 20L << 30;  // disc files, SDK and game builds
 
-    public static readonly Color Bg = Color.FromArgb(24, 20, 27), Card = Color.FromArgb(36, 31, 40),
-        Fg = Color.FromArgb(234, 228, 238), Dim = Color.FromArgb(150, 142, 158), Accent = Color.FromArgb(196, 30, 46),
-        Good = Color.FromArgb(110, 200, 120);
+    // Where the setup's exe is; setup.log goes there.
+    static readonly string Here = Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
 
     // Where things go: <root>\OneeChanZ (source), <root>\tools (SDK), <root>\Game\GAME (game).
     // Run from the source's setup folder, the root is the folder above the source.
-    string root, repo;
-    readonly bool inRepo;
-    string Toolchain { get { return Path.Combine(root, @"tools\toolchain"); } }
-    string Sdk { get { return Path.Combine(root, @"tools\rexglue-src\out\install\win-amd64\bin\rexglue.exe"); } }
-    string GameDir { get { return Path.Combine(root, @"Game\GAME"); } }  // where onechanz_manifest.toml looks for it
+    public string Root { get; private set; }
+    public string Repo { get; private set; }
+    public readonly bool InRepo;
+    string Toolchain { get { return Path.Combine(Root, @"tools\toolchain"); } }
+    public string Sdk { get { return Path.Combine(Root, @"tools\rexglue-src\out\install\win-amd64\bin\rexglue.exe"); } }
+    string GameDir { get { return Path.Combine(Root, @"Game\GAME"); } }  // where onechanz_manifest.toml looks for it
     string Xex { get { return Path.Combine(GameDir, "default.xex"); } }
     string UpdateFile { get { return Path.Combine(GameDir, "default.xexp"); } }
     string Media { get { return Path.Combine(GameDir, "Sys"); } }  // marker folder of the game data
-    string GameExe { get { return Path.Combine(repo, @"out\build\win-amd64\RelWithDebInfo\onechanz.exe"); } }
+    public string GameExe { get { return Path.Combine(Repo, @"out\build\win-amd64\RelWithDebInfo\onechanz.exe"); } }
     string ConfigFile { get { return Path.Combine(Path.GetDirectoryName(GameExe), "onechanz.toml"); } }
-
-    readonly TextBox rootBox = new TextBox(), isoBox = new TextBox(), updateBox = new TextBox(), log = new TextBox();
-    readonly Label tools = new Label(), source = new Label(), sdk = new Label(), game = new Label(), titleUpdate = new Label(), build = new Label();
-    readonly RadioButton[] scale = { new RadioButton(), new RadioButton(), new RadioButton() };
-    readonly ComboBox filter = new ComboBox(), upscale = new ComboBox(), sharp = new ComboBox(), aa = new ComboBox();
-    int fsrSharp = 90, casSharp = 0;  // percent; the combo shows the one of the chosen upscaler
-    readonly Toggle mips = new Toggle(), vsync = new Toggle(), fullscreen = new Toggle(), spacing = new Toggle(), keyboard = new Toggle(), launcher = new Toggle();
-    readonly RadioButton english = new RadioButton(), japanese = new RadioButton();
-    readonly Panel language = new Panel();  // its own radio group
-    readonly TextBox dlcBox = new TextBox();
-    readonly ListBox dlcList = new ListBox();
-    readonly FlatButton installDlc = new FlatButton();
-    static readonly Image Banner = LoadImage("banner.jpg"), Logo = LoadImage("logo.png");
-    readonly FlatButton installTools = new FlatButton(), runSetup = new FlatButton(), play = new FlatButton(), browseRoot = new FlatButton();
-    readonly LinkLabel gameLauncher = new LinkLabel(), shortcut = new LinkLabel();
-    volatile bool busy;
+    public readonly Options Options = new Options();
 
     // RecompLauncher (and anyone without the window): --prepare sets up and builds, printing
     // "progress <0..1> <text>" lines; --play starts the built game and returns its exit code.
     static TextWriter cli;
-    static readonly bool Launcher = Environment.GetEnvironmentVariable("RECOMPLAUNCHER") == "1";
+    public static readonly bool Launcher = Environment.GetEnvironmentVariable("RECOMPLAUNCHER") == "1";
     static bool acceptMs;
+
+    // Set by the window; unused from the command line.
+    public Action<string> Logged;                // a line for its log (any thread)
+    public Action<int> Step = i => { };          // which of the five build steps started (any thread)
+    public Func<bool> AskLicense;                // ask the player to accept Microsoft's license
+    public Action<Action> OnUi = a => a();       // run on the window's thread
+    public Action Collect;                       // put the window's choices into Options before saving
+    public Action DlcChanged = () => { };
+    public bool LicenseDeclined;
 
     [STAThread]
     static int Main(string[] args)
     {
         bool prepare = args.Contains("--prepare"), playCli = args.Contains("--play");
-        if (!prepare && !playCli) { Application.EnableVisualStyles(); Application.Run(new Setup()); return 0; }
+        if (!prepare && !playCli) return ShowWindow();
         cli = TextWriter.Synchronized(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
         try { return prepare ? new Setup().Prepare(args) : new Setup().PlayAndWait(args.Where(a => a != "--play")); }
         catch (Exception e) { cli.WriteLine("Error: " + e.Message); return 1; }
     }
+    static int ShowWindow() { SetupWindow.Run(new Setup()); return 0; }  // apart, so the command line loads no UI
     static string Arg(string[] args, string name)
     {
         var a = args.FirstOrDefault(x => x.StartsWith(name + "="));
@@ -175,15 +109,36 @@ class Setup : Form
     {
         if (cli != null) cli.WriteLine("progress " + at.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " " + text);
     }
-    void Ui(Action a) { if (cli != null) a(); else Invoke(a); }
+
+    Setup()
+    {
+        string up = Path.GetDirectoryName(Here);
+        InRepo = up != null && File.Exists(Path.Combine(up, "onechanz_manifest.toml"));
+        Repo = InRepo ? up : Path.Combine(Here, "OneeChanZ");
+        Root = InRepo ? Path.GetDirectoryName(up) : Here;
+        LoadOptions();
+    }
+
+    // Another folder for the source, the tools and the game; false if it stays as it is.
+    public bool SetRoot(string path)
+    {
+        if (InRepo || string.IsNullOrWhiteSpace(path)) return false;
+        string full;
+        try { full = Path.GetFullPath(path.Trim()); } catch { return false; }
+        if (string.Equals(full, Root, StringComparison.OrdinalIgnoreCase)) return false;
+        Root = full;
+        Repo = Path.Combine(Root, "OneeChanZ");
+        LoadOptions();
+        return true;
+    }
 
     // Written last by a prepare that worked, with the setup version: a new release builds again.
-    string Marker { get { return Path.Combine(root, ".oneechanz-built"); } }
+    string Marker { get { return Path.Combine(Root, ".oneechanz-built"); } }
     int Prepare(string[] args)
     {
         acceptMs = args.Contains("--accept-microsoft-license");
         foreach (string left in new[] { "_disc", "_update" })  // a stopped run's
-            try { if (Directory.Exists(Path.Combine(root, left))) Directory.Delete(Path.Combine(root, left), true); } catch { }
+            try { if (Directory.Exists(Path.Combine(Root, left))) Directory.Delete(Path.Combine(Root, left), true); } catch { }
         // DLC packages, one per argument: --dlc1=<file> and so on. Checked before the long steps.
         // The game's other packages in the same folder are added too, so one pick is enough.
         var dlc = new List<Package>();
@@ -202,11 +157,11 @@ class Setup : Form
         if (!built)
         {
             File.Delete(Marker);
-            if (!InstallTools() || !SetUp(Arg(args, "--game"), Arg(args, "--update"))) return 1;
+            if (!Build(Arg(args, "--game"), Arg(args, "--update"))) return 1;
         }
-        packages.Clear(); packages.AddRange(dlc);
+        Packages.Clear(); Packages.AddRange(dlc);
         MarkDlc();
-        bool newDlc = packages.Any(k => k.State == DlcState.New);
+        bool newDlc = Packages.Any(k => k.State == DlcState.New);
         if (newDlc) { Progress(0.97, "Installing DLC"); if (!InstallDlc()) return 1; }
         File.WriteAllText(Marker, Version);
         Progress(1, built && !newDlc ? "Already built" : "Ready");
@@ -229,197 +184,10 @@ class Setup : Form
         return false;
     }
 
-    // Layout: a sidebar of pages on the left, the banner with the page's name on top, the page, and a
-    // bar at the bottom with the latest message, Set up and build, and Play.
-    const int W = 900, H = 760, Side = 210, HeaderH = 200, Bar = 64, PageW = W - Side, PageH = H - HeaderH - Bar, M = 24, CW = PageW - 2 * M;
-    readonly Panel header = new Panel(), sidebar = new Panel(), bar = new Panel();
-    readonly List<Panel> pages = new List<Panel>();
-    readonly List<NavButton> nav = new List<NavButton>();
-    readonly Label statusLine = new Label();
-    Panel page, logPage;
-    string pageTitle = "";
-
-    Setup()
-    {
-        string here = Application.StartupPath, up = Path.GetDirectoryName(here);
-        inRepo = up != null && File.Exists(Path.Combine(up, "onechanz_manifest.toml"));
-        repo = inRepo ? up : Path.Combine(here, "OneeChanZ");
-        root = inRepo ? Path.GetDirectoryName(up) : here;
-
-        Text = "OneeChanZ setup " + Version;
-        Font = new Font("Segoe UI", 9.5f); BackColor = Bg; ForeColor = Fg;
-        FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
-        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
-        AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(W, H);
-
-        sidebar.SetBounds(0, 0, Side, H); sidebar.BackColor = SideBg;
-        sidebar.Paint += (s, e) => PaintSidebar(e.Graphics);
-        Controls.Add(sidebar);
-        header.SetBounds(Side, 0, PageW, HeaderH);
-        header.Paint += (s, e) => PaintHeader(e.Graphics, header.ClientRectangle);
-        Controls.Add(header);
-        bar.SetBounds(Side, H - Bar, PageW, Bar); bar.BackColor = Bg;
-        bar.Paint += (s, e) => { using (var p = new Pen(Line)) e.Graphics.DrawLine(p, 0, 0, PageW, 0); };
-        Controls.Add(bar);
-
-        // ---- Play ----
-        NewPage("Play");
-        int y = 14, x2 = M + CW / 2 + 16, w1 = CW / 2 - 16;
-        y = Section("Display", M, y, w1);
-        string[] names = { "720p", "1440p", "2160p" };
-        for (int i = 0; i < 3; i++)
-        {
-            scale[i].Text = names[i]; scale[i].AutoSize = true; scale[i].ForeColor = Fg;
-            scale[i].Location = new Point(M + 76 * i, y); page.Controls.Add(scale[i]);
-        }
-        Note("resolution", y + 2, M + 232);
-        y += 26;
-        Note("720p is the original and the fastest.", y);
-        y += 30;
-        fullscreen.Text = "Fullscreen"; Place(fullscreen, M, y, w1); y += 27;
-        vsync.Text = "VSync"; Place(vsync, M, y, w1); y += 40;
-        y = Section("Language", M, y, w1);
-        language.SetBounds(M, y, w1, 24); page.Controls.Add(language);
-        english.Text = "English"; japanese.Text = "Japanese (original)";
-        english.AutoSize = japanese.AutoSize = true; english.ForeColor = japanese.ForeColor = Fg;
-        japanese.Location = new Point(90, 0);
-        language.Controls.Add(english); language.Controls.Add(japanese);
-        Note("Menus, subtitles and pictures. Voices stay Japanese.", y + 26);
-        int y2 = Section("Controls and start", x2, 14, w1);
-        keyboard.Text = "Keyboard as controller"; Place(keyboard, x2, y2, w1); y2 += 27;
-        launcher.Text = "Game launcher at startup (Shift shows it)"; Place(launcher, x2, y2, w1); y2 += 40;
-        gameLauncher.Text = "Open the game launcher"; Link(gameLauncher, x2, y2); y2 += 26;
-        gameLauncher.LinkClicked += delegate { Launch("--launcher"); };
-        shortcut.Text = "Desktop shortcut"; Link(shortcut, x2, y2);
-        shortcut.LinkClicked += delegate { MakeShortcut(); };
-
-        // ---- Setup ----
-        NewPage("Setup");
-        y = Section("Folder", M, 14, CW);
-        Place(rootBox, M, y, CW - 102); rootBox.Text = root; rootBox.ReadOnly = inRepo;
-        Place(browseRoot, M + CW - 94, y - 1, 94); browseRoot.Text = "Browse..."; Style(browseRoot, false);
-        browseRoot.Click += delegate { PickFolder(); };
-        rootBox.Leave += delegate { SetRoot(rootBox.Text); };
-        y += 28;
-        Note(inRepo ? "Running from the source folder: the game files and tools go next to it."
-                    : "The source, the build tools and the game files go here (about 20 GB).", y);
-        y += 30;
-        y = Section("Build tools", M, y, CW);
-        Place(installTools, M, y, 130); installTools.Text = "Install tools"; Style(installTools, false);
-        installTools.Click += delegate { Start(InstallTools); };
-        tools.AutoSize = false; tools.Location = new Point(M + 140, y + 4); tools.Size = new Size(CW - 140, 22); page.Controls.Add(tools);
-        y += 40;
-        y = Section("Game disc image (.iso)", M, y, CW);
-        Place(isoBox, M, y, CW - 102);
-        var browseIso = new FlatButton(); Place(browseIso, M + CW - 94, y - 1, 94); browseIso.Text = "Browse..."; Style(browseIso, false);
-        browseIso.Click += delegate { PickIso(); };
-        y += 40;
-        y = Section("Title update (TU_..., version 0.0.2.3)", M, y, CW);
-        Place(updateBox, M, y, CW - 102);
-        var browseUpdate = new FlatButton(); Place(browseUpdate, M + CW - 94, y - 1, 94); browseUpdate.Text = "Browse..."; Style(browseUpdate, false);
-        browseUpdate.Click += delegate { PickUpdate(); };
-        y += 34;
-        y = Status(game, y);
-        y = Status(titleUpdate, y);
-        y = Status(source, y);
-        y = Status(sdk, y);
-        y = Status(build, y);
-
-        // ---- Graphics ----
-        NewPage("Graphics");
-        y = Section("Graphics", M, 14, CW);
-        DarkCombo(filter, new object[] { "Game default", "Off", "1x", "2x", "4x", "8x", "16x" });
-        Place(filter, M, y, 130);
-        Note("texture filtering (sharper textures at an angle)", y + 3, M + 140);
-        y += 34;
-        DarkCombo(upscale, new object[] { "Bilinear", "AMD FSR 1", "AMD CAS" });
-        Place(upscale, M, y, 130);
-        Note("upscaling to your screen: FSR 1 keeps edges sharp, so 720p looks close to native", y + 3, M + 140);
-        y += 34;
-        var steps = new object[11];
-        for (int i = 0; i <= 10; i++) steps[i] = (i * 10) + "%";
-        DarkCombo(sharp, steps);
-        Place(sharp, M, y, 130);
-        Note("sharpness of FSR 1 (AMD's default is 90%) or CAS", y + 3, M + 140);
-        upscale.SelectedIndexChanged += (s, e) =>
-        {
-            sharp.Enabled = upscale.SelectedIndex > 0;
-            sharp.SelectedIndex = (upscale.SelectedIndex == 2 ? casSharp : fsrSharp) / 10;
-        };
-        sharp.SelectedIndexChanged += (s, e) =>
-        {
-            if (upscale.SelectedIndex == 1) fsrSharp = sharp.SelectedIndex * 10;
-            else if (upscale.SelectedIndex == 2) casSharp = sharp.SelectedIndex * 10;
-        };
-        y += 34;
-        DarkCombo(aa, new object[] { "Off", "FXAA", "FXAA extreme" });
-        Place(aa, M, y, 130);
-        Note("anti-aliasing: smooths jagged edges before upscaling", y + 3, M + 140);
-        y += 38;
-        mips.Text = "Generate missing mipmaps"; Place(mips, M, y, 240);
-        Note("less shimmer on distant textures", y + 4, M + 250); y += 30;
-        spacing.Text = "Proportional text spacing"; Place(spacing, M, y, 240);
-        Note("off keeps the console's even letter spacing", y + 4, M + 250); y += 30;
-
-        // ---- DLC ----
-        NewPage("DLC");
-        y = Section("Downloadable content", M, 14, CW);
-        Place(dlcBox, M, y, CW - 102);
-        var browseDlc = new FlatButton(); Place(browseDlc, M + CW - 94, y - 1, 94); browseDlc.Text = "Browse..."; Style(browseDlc, false);
-        browseDlc.Click += delegate { PickDlc(); };
-        dlcBox.Leave += delegate { ScanDlc(); };
-        y += 32;
-        dlcList.BackColor = Card; dlcList.ForeColor = Fg; dlcList.BorderStyle = BorderStyle.None;
-        dlcList.IntegralHeight = false; dlcList.SelectionMode = SelectionMode.None;
-        Place(dlcList, M, y, CW); dlcList.Height = PageH - y - 52;
-        Place(installDlc, M, PageH - 40, 130); installDlc.Text = "Install DLC"; Style(installDlc, false);
-        installDlc.Click += delegate { Start(InstallDlc); };
-
-        // ---- Log ----
-        logPage = NewPage("Log");
-        log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical; log.WordWrap = true;
-        log.BackColor = Color.FromArgb(16, 13, 18); log.ForeColor = Color.FromArgb(200, 194, 206);
-        log.BorderStyle = BorderStyle.None; log.Font = new Font("Consolas", 8.5f);
-        Place(log, M, 14, CW); log.Height = PageH - 28;
-
-        // ---- bottom bar ----
-        statusLine.AutoSize = false; statusLine.AutoEllipsis = true; statusLine.ForeColor = Dim;
-        statusLine.SetBounds(M, 22, PageW - M - 330, 22); bar.Controls.Add(statusLine);
-        runSetup.Text = "Set up and build"; Style(runSetup, false); runSetup.SetBounds(PageW - M - 300, 14, 170, 36); bar.Controls.Add(runSetup);
-        runSetup.Click += delegate { Start(() => SetUp()); };
-        play.Text = "PLAY"; Style(play, true); play.Font = new Font("Segoe UI Semibold", 11f);
-        play.SetBounds(PageW - M - 120, 14, 120, 36); bar.Controls.Add(play);
-        play.Click += delegate { Play(); };
-
-        try
-        {
-            string dlcGuess = Directory.GetDirectories(root).FirstOrDefault(
-                d => Path.GetFileName(d).IndexOf("DLC", StringComparison.OrdinalIgnoreCase) >= 0);
-            if (dlcGuess != null) dlcBox.Text = dlcGuess;
-        }
-        catch { }
-        ScanDlc();
-        LoadOptions();
-        Refresh2();
-        bool ready = File.Exists(GameExe) && GameReady();
-        statusLine.Text = ready ? "Ready: press PLAY." : "Not set up yet: see Setup.";
-        ShowPage(pages[ready ? 0 : 1]);
-        if (cli == null && !Launcher) CheckUpdates();
-        FormClosing += (s, e) =>
-        {
-            if (busy && MessageBox.Show(this, "A step is still running. Quit anyway?", Text, MessageBoxButtons.YesNo,
-                                        MessageBoxIcon.Warning) != DialogResult.Yes) e.Cancel = true;
-        };
-    }
-
     // ---- update check: a newer setup release, or new source commits (Set up and build gets them) ----
-    readonly LinkLabel update = new LinkLabel();
-    void CheckUpdates()
+    // found(text, url) is called on a background thread; url is null for new source commits.
+    public void CheckUpdates(Action<string, string> found)
     {
-        update.AutoSize = false; update.SetBounds(16, H - 84, Side - 24, 44); update.Visible = false;
-        update.LinkColor = Accent; update.ActiveLinkColor = Fg; update.BackColor = SideBg;
-        sidebar.Controls.Add(update);
         var t = new Thread(() =>
         {
             try
@@ -430,15 +198,13 @@ class Setup : Form
                 var page = Regex.Match(release, "\"html_url\"\\s*:\\s*\"(https://github.com/[^\"]+/releases/tag/[^\"]+)\"");
                 if (tag.Success && page.Success && new System.Version(tag.Groups[1].Value) > new System.Version(Version))
                 {
-                    string url = page.Groups[1].Value, text = "Setup " + tag.Groups[1].Value + " is out: download it";
-                    BeginInvoke(new Action(() => ShowUpdate(text, url)));
+                    found("Setup " + tag.Groups[1].Value + " is out: download it", page.Groups[1].Value);
                     return;
                 }
-                string local = inRepo ? null : LocalHead();
+                string local = InRepo ? null : LocalHead();
                 if (local == null) return;
                 var remote = Regex.Match(GitHub("commits/HEAD"), "\"sha\"\\s*:\\s*\"([0-9a-f]{40})\"");
-                if (remote.Success && remote.Groups[1].Value != local)
-                    BeginInvoke(new Action(() => ShowUpdate("Game update available: press Set up and build", null)));
+                if (remote.Success && remote.Groups[1].Value != local) found("Game update available: press Set up and build", null);
             }
             catch { }  // offline or rate limited: no notice
         });
@@ -459,7 +225,7 @@ class Setup : Form
     {
         try
         {
-            string git = Path.Combine(repo, ".git"), head = File.ReadAllText(Path.Combine(git, "HEAD")).Trim();
+            string git = Path.Combine(Repo, ".git"), head = File.ReadAllText(Path.Combine(git, "HEAD")).Trim();
             if (!head.StartsWith("ref: ")) return head;
             string name = head.Substring(5), loose = Path.Combine(git, name.Replace('/', '\\'));
             if (File.Exists(loose)) return File.ReadAllText(loose).Trim();
@@ -468,161 +234,8 @@ class Setup : Form
         }
         catch { return null; }
     }
-    void ShowUpdate(string text, string url)
-    {
-        update.Text = text; update.Visible = true;
-        update.LinkClicked += delegate
-        {
-            if (url != null) { try { Process.Start(url); } catch { } }
-            else ShowPage(pages[1]);
-        };
-        if (!busy) statusLine.Text = text + ".";
-    }
-
-    public static readonly Color SideBg = Color.FromArgb(17, 14, 20), Line = Color.FromArgb(60, 50, 64);
-
-    // ---- layout helpers (they add to the page being built) ----
-    Panel NewPage(string name)
-    {
-        page = new Panel { Visible = false, BackColor = Bg };
-        page.SetBounds(Side, HeaderH, PageW, PageH);
-        page.Tag = name;
-        Controls.Add(page); pages.Add(page);
-        var p = page;
-        var n = new NavButton { Text = name };
-        n.SetBounds(0, 124 + 42 * nav.Count, Side, 40);
-        n.Click += delegate { ShowPage(p); };
-        sidebar.Controls.Add(n); nav.Add(n);
-        return page;
-    }
-    void ShowPage(Panel p)
-    {
-        foreach (var q in pages) q.Visible = q == p;
-        for (int i = 0; i < nav.Count; i++) nav[i].Selected = pages[i] == p;
-        pageTitle = (string)p.Tag;
-        header.Invalidate();
-    }
-    void Place(Control c, int x, int y, int w)
-    {
-        c.Location = new Point(x, y); c.Width = w;
-        var t = c as TextBox;
-        if (t != null && !t.Multiline) { t.BackColor = Card; t.ForeColor = Fg; t.BorderStyle = BorderStyle.FixedSingle; }
-        if (c is Toggle) c.ForeColor = Fg;
-        page.Controls.Add(c);
-    }
-    static void DarkCombo(ComboBox c, object[] items)
-    {
-        c.DropDownStyle = ComboBoxStyle.DropDownList; c.FlatStyle = FlatStyle.Flat;
-        c.BackColor = Card; c.ForeColor = Fg;
-        c.DrawMode = DrawMode.OwnerDrawFixed;  // the system draws a white box otherwise
-        c.DrawItem += (s, e) =>
-        {
-            if (e.Index < 0) return;
-            bool hot = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
-            using (var b = new SolidBrush(hot ? Color.FromArgb(52, 46, 58) : Card)) e.Graphics.FillRectangle(b, e.Bounds);
-            TextRenderer.DrawText(e.Graphics, c.Items[e.Index].ToString(), c.Font, e.Bounds, Fg,
-                                  TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
-        };
-        c.Items.AddRange(items);
-    }
-    void Link(LinkLabel l, int x, int y)
-    {
-        l.AutoSize = true; l.LinkColor = Fg; l.ActiveLinkColor = Accent; l.DisabledLinkColor = Dim; l.Location = new Point(x, y);
-        page.Controls.Add(l);
-    }
-    int Section(string name, int x, int y, int w)
-    {
-        page.Controls.Add(new Label { Text = name.ToUpperInvariant(), Font = new Font("Segoe UI Semibold", 9f), ForeColor = Accent,
-                                      AutoSize = true, Location = new Point(x, y) });
-        page.Controls.Add(new Label { BackColor = Line, Location = new Point(x, y + 20), Size = new Size(w, 1) });
-        return y + 28;
-    }
-    static Image LoadImage(string name)
-    {
-        try { using (var st = typeof(Setup).Assembly.GetManifestResourceStream(name)) return st == null ? null : Image.FromStream(st); }
-        catch { return null; }
-    }
-    // The banner (cropped to the header, its top kept) fading into the page, the logo on its left, the page's name.
-    void PaintHeader(Graphics g, Rectangle r)
-    {
-        g.Clear(Bg);
-        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-        if (Banner != null)
-        {
-            float scale = (float)r.Width / Banner.Width;
-            float srcH = r.Height / scale;
-            g.DrawImage(Banner, r, new RectangleF(0, 0, Banner.Width, srcH), GraphicsUnit.Pixel);
-        }
-        var fade = new Rectangle(r.X, r.Bottom - 70, r.Width, 71);
-        using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(fade, Color.FromArgb(0, Bg), Bg, 90f)) g.FillRectangle(b, fade);
-        if (Logo != null)
-        {
-            int h = r.Height - 62, w = h * Logo.Width / Logo.Height;
-            g.DrawImage(Logo, new Rectangle(r.X + M, r.Y + 10, w, h));
-        }
-        using (var f = new Font("Segoe UI Semibold", 20f))
-            TextRenderer.DrawText(g, pageTitle, f, new Point(M - 4, r.Bottom - 50), Fg, TextFormatFlags.NoPrefix);
-    }
-    void PaintSidebar(Graphics g)
-    {
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-        using (var f = new Font("Segoe UI Semibold", 19f)) TextRenderer.DrawText(g, "OneeChanZ", f, new Point(18, 22), Accent);
-        TextRenderer.DrawText(g, "Onechanbara Z Kagura", Font, new Rectangle(20, 60, Side - 30, 44), Dim, TextFormatFlags.WordBreak);
-        using (var p = new Pen(Line)) g.DrawLine(p, 18, 112, Side - 18, 112);
-        TextRenderer.DrawText(g, "Setup " + Version, Font, new Point(20, H - 34), Dim);
-    }
-    int Status(Label l, int y)
-    {
-        l.AutoSize = false; l.AutoEllipsis = true; l.Location = new Point(M, y); l.Size = new Size(CW, 22); l.ForeColor = Dim;
-        page.Controls.Add(l);
-        return y + 24;
-    }
-    void Note(string text, int y, int x = M)
-    {
-        page.Controls.Add(new Label { Text = text, ForeColor = Dim, AutoSize = true, Location = new Point(x, y) });
-    }
-    static void Style(Button b, bool primary)
-    {
-        var fb = b as FlatButton;
-        if (fb != null) fb.Primary = primary;
-        b.FlatStyle = FlatStyle.Flat; b.Height = 27; b.Cursor = Cursors.Hand;
-        b.BackColor = primary ? Accent : Card; b.ForeColor = Fg;
-        b.FlatAppearance.BorderColor = primary ? Accent : Color.FromArgb(76, 68, 82);
-        b.FlatAppearance.MouseOverBackColor = primary ? ControlPaint.Light(Accent, 0.15f) : Color.FromArgb(52, 46, 58);
-    }
-    static void Mark(Label l, bool ok, string text)
-    {
-        l.Text = (ok ? "\u2714  " : "\u2716  ") + text;
-        l.ForeColor = ok ? Good : Dim;
-    }
 
     // ---- state ----
-    void SetRoot(string path)
-    {
-        if (inRepo || string.IsNullOrWhiteSpace(path)) return;
-        try { root = Path.GetFullPath(path.Trim()); } catch { return; }
-        repo = Path.Combine(root, "OneeChanZ");
-        rootBox.Text = root;
-        LoadOptions();
-        Refresh2();
-    }
-    void PickFolder()
-    {
-        using (var d = new FolderBrowserDialog { SelectedPath = root, Description = "Folder for OneeChanZ" })
-            if (d.ShowDialog(this) == DialogResult.OK) SetRoot(d.SelectedPath);
-    }
-    void PickIso()
-    {
-        using (var d = new OpenFileDialog { Filter = "Disc image (*.iso)|*.iso|All files (*.*)|*.*", Title = "Your Onechanbara Z Kagura disc image" })
-            if (d.ShowDialog(this) == DialogResult.OK) isoBox.Text = d.FileName;
-    }
-
-    void PickUpdate()
-    {
-        using (var d = new OpenFileDialog { Filter = "All files (*.*)|*.*", Title = "The game's title update (a file named TU_...)" })
-            if (d.ShowDialog(this) == DialogResult.OK) updateBox.Text = d.FileName;
-    }
-
     static string FindOnPath(string exe, params string[] extra)
     {
         var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Concat(extra);
@@ -642,12 +255,12 @@ class Setup : Form
         return FindOnPath("git.exe", Path.Combine(pf, @"Git\cmd"));
     }
     // get-toolchain.ps1 marks each part it finished.
-    bool ToolchainReady()
+    public bool ToolchainReady()
     {
         return new[] { "llvm", "xwin", "cmake", "ninja", "git", "python", "msvc" }.All(d => File.Exists(Path.Combine(Toolchain, d, ".done")));
     }
     // The game needs the Visual C++ runtime at least as new as the one it's built with.
-    static bool RuntimeReady()
+    public static bool RuntimeReady()
     {
         try
         {
@@ -659,8 +272,9 @@ class Setup : Form
         catch { return false; }
     }
 
-    bool GameReady() { return DiscReady() && IsUpdate(UpdateFile); }
-    bool DiscReady() { return File.Exists(Xex) && Directory.Exists(Media) && XexSupported(Xex); }
+    public bool GameReady() { return DiscReady() && UpdateReady(); }
+    public bool UpdateReady() { return IsUpdate(UpdateFile); }
+    public bool DiscReady() { return File.Exists(Xex) && Directory.Exists(Media) && XexSupported(Xex); }
     static bool IsUpdate(string path)
     {
         try
@@ -684,86 +298,22 @@ class Setup : Form
         catch { return false; }
     }
 
-    // Updates the checklist and buttons (UI thread).
-    void Refresh2()
-    {
-        bool tc = ToolchainReady(), rt = RuntimeReady(), tools_ok = tc && rt;
-        Mark(tools, tools_ok, tools_ok ? "Build tools ready (" + Toolchain + ")"
-             : "Missing: " + string.Join(", ", new[] { tc ? null : "build tools (about 1.6 GB, no administrator rights)", rt ? null : "Visual C++ runtime" }.Where(s => s != null)));
-        bool game_ok = DiscReady(), update_ok = IsUpdate(UpdateFile);
-        Mark(game, game_ok, game_ok ? "Game files ready (" + GameDir + ")"
-             : "Game files: choose your disc image above; it is checked and extracted when you set up");
-        Mark(titleUpdate, update_ok, update_ok ? "Title update ready" : "Title update: choose the TU_... file above; the port needs it");
-        bool src = File.Exists(Path.Combine(repo, "onechanz_manifest.toml"));
-        Mark(source, src, src ? "Source: " + repo : "Source: downloaded when you set up");
-        bool sdk_ok = File.Exists(Sdk);
-        Mark(sdk, sdk_ok, sdk_ok ? "ReXGlue SDK built" : "ReXGlue SDK: built when you set up (first time, about 10 minutes)");
-        bool built = File.Exists(GameExe);
-        Mark(build, built, built ? "Game built: " + GameExe : "Game: built when you set up (first time, 10 to 30 minutes)");
-        installTools.Enabled = !busy && !tools_ok;
-        runSetup.Enabled = !busy;
-        play.Enabled = gameLauncher.Enabled = shortcut.Enabled = !busy && built && game_ok;
-        browseRoot.Enabled = !busy && !inRepo;
-        installDlc.Enabled = !busy && built && File.Exists(Sdk) && packages.Any(k => k.State == DlcState.New);
-    }
-
-    // Scaled for the screen's DPI, the window can be taller than a small screen: then it scrolls.
-    protected override void OnLoad(EventArgs e)
-    {
-        base.OnLoad(e);
-        var area = Screen.FromControl(this).WorkingArea;
-        if (Height <= area.Height) return;
-        AutoScroll = true; Width += SystemInformation.VerticalScrollBarWidth; Height = area.Height;
-        Location = new Point(Math.Max(area.Left, area.Left + (area.Width - Width) / 2), area.Top);
-    }
-
     // ---- running things ----
     StreamWriter logFile;
-    void Log(string line)
+    readonly object logLock = new object();
+    public void Log(string line)
     {
         if (line == null) return;
-        if (cli != null)
-        {
-            cli.WriteLine(line);
-            lock (cli) WriteLogFile(line);
-            return;
-        }
-        if (InvokeRequired) { BeginInvoke(new Action<string>(Log), line); return; }
-        if (log.TextLength > 400000) log.Text = log.Text.Substring(200000);
-        log.AppendText(line + Environment.NewLine);
-        if (line.Trim().Length > 0) statusLine.Text = line.Trim();
-        WriteLogFile(line);
-    }
-    // setup.log next to the setup, for reports.
-    void WriteLogFile(string line)
-    {
-        try
+        if (cli != null) cli.WriteLine(line);
+        else if (Logged != null) Logged(line);
+        // setup.log next to the setup, for reports.
+        lock (logLock) try
         {
             if (logFile == null)
-                logFile = new StreamWriter(Path.Combine(Application.StartupPath, "setup.log"), true) { AutoFlush = true };
+                logFile = new StreamWriter(Path.Combine(Here, "setup.log"), true) { AutoFlush = true };
             logFile.WriteLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + line);
         }
         catch { }
-    }
-
-    void Start(Func<bool> job)
-    {
-        if (busy) return;
-        busy = true; Refresh2();
-        ShowPage(logPage);
-        var t = new Thread(() =>
-        {
-            bool ok = false;
-            try { ok = job(); }
-            catch (Exception e) { Log("Error: " + e.Message); }
-            BeginInvoke(new Action(() =>
-            {
-                busy = false; Refresh2();
-                Log(ok ? "Done." : "Stopped: see the messages above.");
-            }));
-        });
-        t.IsBackground = true;
-        t.Start();
     }
 
     // Runs a console program, its output going to the log; returns its exit code.
@@ -789,7 +339,7 @@ class Setup : Form
     }
     int RunScript(string script, string args)
     {
-        return Run("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(repo, script) + "\" " + args, repo);
+        return Run("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(Repo, script) + "\" " + args, Repo);
     }
     // Runs a program as administrator (Windows asks); returns its exit code, or -1 if refused.
     int RunElevated(string file, string args)
@@ -807,24 +357,43 @@ class Setup : Form
     }
 
     // ---- steps ----
+    // What is wrong with the files the player chose, or null. id says which one: game or update.
+    public string CheckFiles(string disc, string update, out string id)
+    {
+        id = "game";
+        if (!DiscReady() && Directory.Exists(disc)) { string e = DiscFolder(disc); if (e != null) return e; }
+        else if (!DiscReady() && !File.Exists(disc)) return "Choose your disc image (.iso) or the extracted disc folder.";
+        id = "update";
+        if (UpdateReady()) return null;
+        if (!File.Exists(update)) return "Choose the title update (a file named TU_...).";
+        return IsUpdatePackage(update) ? null : NotTheUpdate;
+    }
+
+    // Everything, from the files the player chose; they are checked before the long steps.
+    public bool Build(string disc, string update)
+    {
+        string id, wrong = CheckFiles(disc, update, out id);
+        if (wrong != null) return WrongInput(id, wrong);
+        return InstallTools() && SetUp(disc, update);
+    }
+
     bool InstallTools()
     {
+        Step(0);
+        LicenseDeclined = false;
         if (!ToolchainReady())
         {
             bool accepted = acceptMs;
-            if (cli == null) Invoke(new Action(() => accepted = MessageBox.Show(this,
-                "The build tools include Microsoft's C++ runtime libraries and Windows SDK, which are downloaded from Microsoft " +
-                "and come under its license:\n\n" + MsLicense + "\n\nDo you accept it?", "Microsoft license",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes));
-            if (!accepted) { Log("The build tools need Microsoft's license accepted (" + MsLicense + ")."); return false; }
+            if (cli == null) accepted = AskLicense();
+            if (!accepted) { LicenseDeclined = true; Log("The build tools need Microsoft's license accepted (" + MsLicense + ")."); return false; }
             // The script that fetches the toolchain is built into the setup; from <root>\tools it fills <root>\tools\toolchain.
-            string script = Path.Combine(root, @"tools\get-toolchain.ps1");
+            string script = Path.Combine(Root, @"tools\get-toolchain.ps1");
             Directory.CreateDirectory(Path.GetDirectoryName(script));
             using (var st = typeof(Setup).Assembly.GetManifestResourceStream("get-toolchain.ps1"))
             using (var f = File.Create(script)) st.CopyTo(f);
             Log("Downloading the build tools (about 1.6 GB)...");
             Progress(0.05, "Downloading the build tools (about 1.6 GB)");
-            if (Run("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -AcceptMicrosoftLicense", root) != 0 || !ToolchainReady())
+            if (Run("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -AcceptMicrosoftLicense", Root) != 0 || !ToolchainReady())
                 return false;
         }
         if (!RuntimeReady() && cli != null)
@@ -850,64 +419,60 @@ class Setup : Form
         return true;
     }
 
-    bool SetUp(string iso = null, string update = null)
+    bool SetUp(string iso, string update)
     {
-        if (!ToolchainReady() || !RuntimeReady()) { Log("Install the build tools first (Install tools)."); return false; }
-        Directory.CreateDirectory(root);
-        var drive = new DriveInfo(Path.GetPathRoot(root));
+        Directory.CreateDirectory(Root);
+        var drive = new DriveInfo(Path.GetPathRoot(Root));
         if (!File.Exists(GameExe) && drive.AvailableFreeSpace < NeededBytes)
             Log("Warning: " + drive.Name + " has " + (drive.AvailableFreeSpace >> 30) + " GB free; the setup needs about 20 GB.");
 
-        // Both files are needed; ask before the long steps.
-        if (cli == null) Invoke(new Action(() => { iso = isoBox.Text.Trim(); update = updateBox.Text.Trim(); }));
-        if (!DiscReady() && !File.Exists(iso) && !Directory.Exists(iso)) return WrongInput("game", "Choose your disc image (.iso)" + (cli == null ? " on the Setup page." : "."));
-        if (!IsUpdate(UpdateFile) && !File.Exists(update)) return WrongInput("update", "Choose the title update (a file named TU_...)" + (cli == null ? " on the Setup page." : "."));
-        if (!IsUpdate(UpdateFile) && !IsUpdatePackage(update)) return WrongInput("update", NotTheUpdate);
-        if (!DiscReady() && Directory.Exists(iso) && !DiscFolder(iso)) return false;
-
         // Source: without the window, the release's own tag, so the build matches the release.
+        Step(1);
         Progress(0.30, "Getting the OneeChanZ source");
         string tag = "setup-v" + Version;
-        if (!File.Exists(Path.Combine(repo, "onechanz_manifest.toml")))
+        if (!File.Exists(Path.Combine(Repo, "onechanz_manifest.toml")))
         {
-            if (Directory.Exists(repo) && Directory.EnumerateFileSystemEntries(repo).Any())
-            { Log(repo + " exists but isn't the OneeChanZ source. Move it away or pick another folder."); return false; }
+            if (Directory.Exists(Repo) && Directory.EnumerateFileSystemEntries(Repo).Any())
+            { Log(Repo + " exists but isn't the OneeChanZ source. Move it away or pick another folder."); return false; }
             Log("Downloading the OneeChanZ source...");
-            if (Run(Git(), "clone " + (cli != null ? "--branch " + tag + " " : "") + RepoUrl + " \"" + repo + "\"", root) != 0) return false;
+            if (Run(Git(), "clone " + (cli != null ? "--branch " + tag + " " : "") + RepoUrl + " \"" + Repo + "\"", Root) != 0) return false;
         }
-        else if (cli != null && !inRepo)
+        else if (cli != null && !InRepo)
         {
             Log("Updating the source to " + tag + "...");
-            if (Run(Git(), "-C \"" + repo + "\" fetch --tags --force origin", root) != 0 ||
-                Run(Git(), "-C \"" + repo + "\" checkout --force " + tag, root) != 0) return false;
+            if (Run(Git(), "-C \"" + Repo + "\" fetch --tags --force origin", Root) != 0 ||
+                Run(Git(), "-C \"" + Repo + "\" checkout --force " + tag, Root) != 0) return false;
         }
-        else if (!inRepo)
+        else if (!InRepo)
         {
             Log("Updating the source...");
-            if (Run(Git(), "-C \"" + repo + "\" pull --ff-only", root) != 0) Log("Couldn't update the source; building the one there.");
+            if (Run(Git(), "-C \"" + Repo + "\" pull --ff-only", Root) != 0) Log("Couldn't update the source; building the one there.");
         }
 
         // SDK: every time, so an updated source's new patches get in (nothing to do takes seconds).
+        Step(2);
         Progress(0.35, File.Exists(Sdk) ? "Updating the ReXGlue SDK" : "Building the ReXGlue SDK (first time, about 10 minutes)");
-        DropMovedCache(Path.Combine(root, @"tools\rexglue-src"));
+        DropMovedCache(Path.Combine(Root, @"tools\rexglue-src"));
         Log(File.Exists(Sdk) ? "Updating the ReXGlue SDK..." : "Building the ReXGlue SDK...");
         if (RunScript("build-sdk.ps1", "") != 0 || !File.Exists(Sdk)) return false;
 
         // Game files
+        Step(3);
         Progress(0.55, "Checking your game files");
         if (!DiscReady() && !ExtractGame(iso)) return false;
-        if (!IsUpdate(UpdateFile) && !ExtractUpdate(update)) return false;
+        if (!UpdateReady() && !ExtractUpdate(update)) return false;
 
         // Game
+        Step(4);
         Progress(0.62, "Building the game (first time, 10 to 30 minutes)");
-        DropMovedCache(repo);
+        DropMovedCache(Repo);
         Log("Building the game...");
         if (RunScript("build.ps1", "relwithdebinfo") != 0 || !File.Exists(GameExe)) return false;
 
         string error = null;
-        Ui(() => error = SaveOptions());
+        OnUi(() => error = SaveOptions());
         if (error != null) { Log(error); return false; }
-        Ui(ScanDlc);
+        OnUi(() => { MarkDlc(); DlcChanged(); });
         Log("Ready: press Play.");
         return true;
     }
@@ -918,12 +483,12 @@ class Setup : Form
     // The title update package holds default.xexp, which goes next to default.xex.
     bool ExtractUpdate(string package)
     {
-        string temp = Path.Combine(root, "_update"), file = package;
+        string temp = Path.Combine(Root, "_update"), file = package;
         if (!IsUpdate(package))
         {
             if (Directory.Exists(temp)) Directory.Delete(temp, true);
             Log("Extracting the title update...");
-            if (Run(Sdk, "vfs dump \"" + package + "\" \"" + temp + "\"", root) != 0) { Log("Couldn't read " + package + "."); return false; }
+            if (Run(Sdk, "vfs dump \"" + package + "\" \"" + temp + "\"", Root) != 0) { Log("Couldn't read " + package + "."); return false; }
             file = Path.Combine(temp, "default.xexp");
         }
         bool ok = IsUpdate(file);
@@ -932,13 +497,13 @@ class Setup : Form
         if (Directory.Exists(temp)) Directory.Delete(temp, true);
         return ok;
     }
-    // An extracted disc: the supported default.xex with the game's Sys folder.
-    bool DiscFolder(string dir)
+    // An extracted disc: the supported default.xex with the game's Sys folder. Says what is wrong, or null.
+    static string DiscFolder(string dir)
     {
         string xex = Path.Combine(dir, "default.xex");
         if (!File.Exists(xex) || !Directory.Exists(Path.Combine(dir, "Sys")))
-            return WrongInput("game", "There is no default.xex and Sys folder in it: is it the game disc?");
-        return XexSupported(xex) || WrongInput("game", "This isn't the supported release (Onechanbara Z Kagura, Xbox 360, title 445007F4).");
+            return "There is no default.xex and Sys folder in it: is it the game disc?";
+        return XexSupported(xex) ? null : "This isn't the supported release (Onechanbara Z Kagura, Xbox 360, title 445007F4).";
     }
     // A disc image is extracted; a folder with an extracted disc is copied.
     bool ExtractGame(string iso)
@@ -949,11 +514,12 @@ class Setup : Form
             TakeFiles(iso, false);
             return true;
         }
-        string temp = Path.Combine(root, "_disc");
+        string temp = Path.Combine(Root, "_disc");
         if (Directory.Exists(temp)) Directory.Delete(temp, true);
         Log("Extracting the disc image...");
-        if (Run(Sdk, "vfs dump \"" + iso + "\" \"" + temp + "\"", root) != 0) return false;
-        if (!DiscFolder(temp)) { Directory.Delete(temp, true); return false; }
+        if (Run(Sdk, "vfs dump \"" + iso + "\" \"" + temp + "\"", Root) != 0) return false;
+        string wrong = DiscFolder(temp);
+        if (wrong != null) { Directory.Delete(temp, true); return WrongInput("game", wrong); }
         TakeFiles(temp, true);
         Directory.Delete(temp, true);
         Log("Game files are in " + GameDir + ".");
@@ -1009,23 +575,12 @@ class Setup : Form
         foreach (var d in Directory.GetDirectories(from)) MoveTree(d, Path.Combine(to, Path.GetFileName(d)));
     }
 
-
     // ---- DLC: the game's content packages (STFS), extracted for the game into
     // <game>\user\0000000000000000\445007F4\00000002\<package file name>, as the game's launcher does ----
-    enum DlcState { New, Installed, InBundle }
-    class Package { public string File, Name, Display; public DlcState State; }
-    readonly List<Package> packages = new List<Package>();
+    public readonly List<Package> Packages = new List<Package>();
     const uint TitleId = 0x445007F4;
-    // The "Single Pack" bundle holds every pack; installing both lists each item twice.
-    const string Bundle = "-";  // this game has no bundle pack
     string ContentDir { get { return Path.Combine(Path.GetDirectoryName(GameExe), @"user\0000000000000000\445007F4\00000002"); } }
     string HeaderFile(string id) { return Path.Combine(Path.GetDirectoryName(ContentDir), @"Headers\00000002", id + ".header"); }
-
-    void PickDlc()
-    {
-        using (var d = new FolderBrowserDialog { SelectedPath = dlcBox.Text, Description = "Folder with your DLC packages" })
-            if (d.ShowDialog(this) == DialogResult.OK) { dlcBox.Text = d.SelectedPath; ScanDlc(); }
-    }
 
     // A marketplace content package of this game: its display name in the first language that has
     // one (this game's DLC names only the Japanese slot), or null. The game matches it against the
@@ -1055,60 +610,48 @@ class Setup : Form
         catch { return null; }
     }
 
-    void ScanDlc()
+    public void ScanDlc(string dir)
     {
-        packages.Clear();
-        string dir = dlcBox.Text.Trim();
+        Packages.Clear();
         if (dir.Length > 0 && Directory.Exists(dir))
         {
             foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
             {
                 string name = PackageName(f);
-                if (name != null && !packages.Any(k => Path.GetFileName(k.File) == Path.GetFileName(f)))
-                    packages.Add(new Package { File = f, Name = name.Length > 0 ? name : Path.GetFileName(f), Display = name });
+                if (name != null && !Packages.Any(k => Path.GetFileName(k.File) == Path.GetFileName(f)))
+                    Packages.Add(new Package { File = f, Name = name.Length > 0 ? name : Path.GetFileName(f), Display = name });
             }
         }
         MarkDlc();
-        if (packages.Count == 0)
-            dlcList.Items.Add(dir.Length == 0 ? "Choose the folder with your DLC packages." : "No DLC packages of this game there.");
-        else if (!File.Exists(GameExe))
-            dlcList.Items.Add("They can be installed once the game is built.");
-        Refresh2();
     }
     void MarkDlc()
     {
-        bool bundle = packages.Any(k => Path.GetFileName(k.File) == Bundle) || Directory.Exists(Path.Combine(ContentDir, Bundle));
-        foreach (var k in packages)
+        foreach (var k in Packages)
         {
             string id = Path.GetFileName(k.File);
             // Installed with its header: an install from before the header was written gets redone.
-            k.State = Directory.Exists(Path.Combine(ContentDir, id)) && File.Exists(HeaderFile(id)) ? DlcState.Installed
-                    : bundle && id != Bundle ? DlcState.InBundle : DlcState.New;
+            k.State = Directory.Exists(Path.Combine(ContentDir, id)) && File.Exists(HeaderFile(id)) ? DlcState.Installed : DlcState.New;
         }
-        packages.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
-        dlcList.Items.Clear();
-        foreach (var k in packages)
-            dlcList.Items.Add((k.State == DlcState.Installed ? "\u2714 " : k.State == DlcState.InBundle ? "\u2013 " : "\u2022 ") + k.Name +
-                              (k.State == DlcState.Installed ? "  (installed)" : k.State == DlcState.InBundle ? "  (in Single Pack)" : ""));
+        Packages.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
     }
 
-    bool InstallDlc()
+    public bool InstallDlc()
     {
-        var todo = packages.Where(k => k.State == DlcState.New).ToList();
+        var todo = Packages.Where(k => k.State == DlcState.New).ToList();
         Directory.CreateDirectory(ContentDir);
         foreach (var k in todo)
         {
             Log("Installing " + k.Name + "...");
             string dest = Path.Combine(ContentDir, Path.GetFileName(k.File));
-            if (Run(Sdk, "vfs dump \"" + k.File + "\" \"" + dest + "\"", root) != 0)
+            if (Run(Sdk, "vfs dump \"" + k.File + "\" \"" + dest + "\"", Root) != 0)
             {
                 try { if (Directory.Exists(dest)) Directory.Delete(dest, true); } catch { }
-                Ui(ScanDlc);
+                OnUi(() => { MarkDlc(); DlcChanged(); });
                 return false;
             }
             WriteHeader(k);
         }
-        Ui(ScanDlc);
+        OnUi(() => { MarkDlc(); DlcChanged(); });
         Log("DLC installed.");
         return true;
     }
@@ -1131,57 +674,68 @@ class Setup : Form
         File.WriteAllBytes(HeaderFile(id), h);
     }
 
-    // ---- options (onechanz.toml next to the game; the same settings as the game's own launcher) ----
+    // ---- options (onechanz.toml next to the game) ----
     void LoadOptions()
     {
         var lines = File.Exists(ConfigFile) ? File.ReadAllLines(ConfigFile).ToList() : new List<string>();
-        int s, a;
+        var o = Options;
+        int s, a, v;
+        double blur;
         if (!int.TryParse(Get(lines, "gpu", "resolution_scale_x"), out s)) s = 2;
         if (!int.TryParse(Get(lines, "gpu", "anisotropic_override"), out a)) a = 5;
-        scale[Math.Max(1, Math.Min(3, s)) - 1].Checked = true;
-        filter.SelectedIndex = Math.Max(-1, Math.Min(5, a)) + 1;
-        mips.Checked = Get(lines, "gpu.xenos", "generate_missing_mips") != "false";
+        o.Scale = Math.Max(1, Math.Min(3, s));
+        o.Filter = Math.Max(-1, Math.Min(5, a));
+        o.Mips = Get(lines, "gpu.xenos", "generate_missing_mips") != "false";
+        o.Blur = double.TryParse(Get(lines, "gpu.xenos", "texture_lod_bias"), System.Globalization.NumberStyles.Float,
+                                 System.Globalization.CultureInfo.InvariantCulture, out blur) ? (int)Math.Round(Math.Max(0, Math.Min(4, blur)) * 10) : 22;
         string fx = Get(lines, "gpu.xenos", "present_effect");
-        int v;
-        if (int.TryParse(Get(lines, "gpu.xenos", "present_fsr_sharpness_reduction"), out v))
-            fsrSharp = (100 - Math.Min(200, Math.Max(0, v)) / 2 + 5) / 10 * 10;
-        if (int.TryParse(Get(lines, "gpu.xenos", "present_cas_sharpness"), out v))
-            casSharp = (Math.Min(100, Math.Max(0, v)) + 5) / 10 * 10;
-        upscale.SelectedIndex = -1;  // so the sharpness combo always follows the next line
-        upscale.SelectedIndex = fx == "fsr" ? 1 : fx == "cas" ? 2 : 0;
+        o.FsrSharp = int.TryParse(Get(lines, "gpu.xenos", "present_fsr_sharpness_reduction"), out v)
+            ? (100 - Math.Min(200, Math.Max(0, v)) / 2 + 5) / 10 * 10 : 90;
+        o.CasSharp = int.TryParse(Get(lines, "gpu.xenos", "present_cas_sharpness"), out v) ? (Math.Min(100, Math.Max(0, v)) + 5) / 10 * 10 : 0;
+        o.Upscale = fx == "fsr" ? 1 : fx == "cas" ? 2 : 0;
         string fxaa = Get(lines, "gpu.xenos", "swap_post_effect");
-        aa.SelectedIndex = fxaa == "fxaa" ? 1 : fxaa == "fxaa_extreme" ? 2 : 0;
-        vsync.Checked = Get(lines, "gpu", "vsync") != "false";
-        fullscreen.Checked = Get(lines, "ui", "fullscreen") != "false";
-        japanese.Checked = Get(lines, "onechanz", "english") == "false"; english.Checked = !japanese.Checked;
-        spacing.Checked = Get(lines, "onechanz", "proportional_text") != "false";
-        keyboard.Checked = Get(lines, "hid", "mnk_mode") == "true";
-        launcher.Checked = Get(lines, "onechanz", "show_launcher") != "false";
+        o.Aa = fxaa == "fxaa" ? 1 : fxaa == "fxaa_extreme" ? 2 : 0;
+        o.Vsync = Get(lines, "gpu", "vsync") != "false";
+        o.Fullscreen = Get(lines, "ui", "fullscreen") != "false";
+        o.Monitor = int.TryParse(Get(lines, "ui", "monitor"), out v) ? Math.Max(0, Math.Min(16, v)) : 0;
+        o.MuteBack = Get(lines, "apu", "mute_unfocused") == "true";
+        o.English = Get(lines, "onechanz", "english") != "false";
+        o.Spacing = Get(lines, "onechanz", "proportional_text") != "false";
+        o.Keyboard = Get(lines, "hid", "mnk_mode") == "true";
+        o.Coop = Get(lines, "hid", "mnk_own_user") == "true";
+        o.Launcher = Get(lines, "onechanz", "show_launcher") != "false";
+        o.Controls.Load(key => Get(lines, "hid", key), o.Keyboard);
     }
     // Writes the options; returns an error message or null.
-    string SaveOptions()
+    public string SaveOptions()
     {
         try
         {
             if (!File.Exists(GameExe)) return null;
-            string template = Path.Combine(repo, @"config\onechanz.toml");
+            if (Collect != null) Collect();
+            var o = Options;
+            string template = Path.Combine(Repo, @"config\onechanz.toml");
             var lines = File.Exists(ConfigFile) ? File.ReadAllLines(ConfigFile).ToList()
                       : File.Exists(template) ? File.ReadAllLines(template).ToList() : new List<string>();
-            string sc = (Array.FindIndex(scale, r => r.Checked) + 1).ToString();
-            Set(lines, "gpu", "resolution_scale_x", sc);
-            Set(lines, "gpu", "resolution_scale_y", sc);
-            Set(lines, "gpu", "anisotropic_override", (filter.SelectedIndex - 1).ToString());
-            Set(lines, "gpu", "vsync", vsync.Checked ? "true" : "false");
-            Set(lines, "gpu.xenos", "generate_missing_mips", mips.Checked ? "true" : "false");
-            Set(lines, "gpu.xenos", "present_effect", "'" + new[] { "bilinear", "fsr", "cas" }[Math.Max(0, upscale.SelectedIndex)] + "'");
-            Set(lines, "gpu.xenos", "present_fsr_sharpness_reduction", ((100 - fsrSharp) * 2).ToString());
-            Set(lines, "gpu.xenos", "present_cas_sharpness", casSharp.ToString());
-            Set(lines, "gpu.xenos", "swap_post_effect", "'" + new[] { "none", "fxaa", "fxaa_extreme" }[Math.Max(0, aa.SelectedIndex)] + "'");
-            Set(lines, "ui", "fullscreen", fullscreen.Checked ? "true" : "false");
-            Set(lines, "onechanz", "english", english.Checked ? "true" : "false");
-            Set(lines, "onechanz", "proportional_text", spacing.Checked ? "true" : "false");
-            Set(lines, "hid", "mnk_mode", keyboard.Checked ? "true" : "false");
-            Set(lines, "onechanz", "show_launcher", launcher.Checked ? "true" : "false");
+            Set(lines, "gpu", "resolution_scale_x", o.Scale.ToString());
+            Set(lines, "gpu", "resolution_scale_y", o.Scale.ToString());
+            Set(lines, "gpu", "anisotropic_override", o.Filter.ToString());
+            Set(lines, "gpu", "vsync", o.Vsync ? "true" : "false");
+            Set(lines, "gpu.xenos", "generate_missing_mips", o.Mips ? "true" : "false");
+            Set(lines, "gpu.xenos", "texture_lod_bias", (o.Blur / 10.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
+            Set(lines, "gpu.xenos", "present_effect", "'" + new[] { "bilinear", "fsr", "cas" }[o.Upscale] + "'");
+            Set(lines, "gpu.xenos", "present_fsr_sharpness_reduction", ((100 - o.FsrSharp) * 2).ToString());
+            Set(lines, "gpu.xenos", "present_cas_sharpness", o.CasSharp.ToString());
+            Set(lines, "gpu.xenos", "swap_post_effect", "'" + new[] { "none", "fxaa", "fxaa_extreme" }[o.Aa] + "'");
+            Set(lines, "ui", "fullscreen", o.Fullscreen ? "true" : "false");
+            Set(lines, "ui", "monitor", o.Monitor.ToString());
+            Set(lines, "apu", "mute_unfocused", o.MuteBack ? "true" : "false");
+            Set(lines, "onechanz", "english", o.English ? "true" : "false");
+            Set(lines, "onechanz", "proportional_text", o.Spacing ? "true" : "false");
+            Set(lines, "onechanz", "show_launcher", o.Launcher ? "true" : "false");
+            Set(lines, "hid", "mnk_mode", o.Keyboard ? "true" : "false");
+            Set(lines, "hid", "mnk_own_user", o.Coop ? "true" : "false");
+            o.Controls.Save((key, value) => Set(lines, "hid", key, value));
             Set(lines, "title", "game_root", "'" + GameDir.Replace('\\', '/') + "'");
             File.WriteAllLines(ConfigFile, lines, new UTF8Encoding(false));
             return null;
@@ -1236,14 +790,22 @@ class Setup : Form
         lines.Insert(start + 1, ind + key + " = " + value);
     }
 
-    void Play()
+    // ---- the game ----
+    public void Play()
     {
         string error = SaveOptions();
         if (error != null) { Log(error); return; }
         Launch("--play");
     }
+    // The copies of the saves the game makes as it starts (src/save_backup.cpp).
+    public void OpenBackups()
+    {
+        string folder = Path.Combine(Path.GetDirectoryName(GameExe), @"user\backups");
+        try { Directory.CreateDirectory(folder); Process.Start(folder); }
+        catch (Exception e) { Log("Couldn't open " + folder + ": " + e.Message); }
+    }
     // OneeChanZ.lnk on the desktop: the game with its launcher, with the game's icon.
-    void MakeShortcut()
+    public void MakeShortcut()
     {
         string error = SaveOptions();
         if (error != null) { Log(error); return; }
@@ -1263,7 +825,7 @@ class Setup : Form
         }
         catch (Exception e) { Log("Couldn't create the shortcut: " + e.Message); }
     }
-    void Launch(string args)
+    public void Launch(string args)
     {
         try { Process.Start(new ProcessStartInfo(GameExe, args) { WorkingDirectory = Path.GetDirectoryName(GameExe) }); }
         catch (Exception e) { Log("Couldn't start the game: " + e.Message); }

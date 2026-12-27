@@ -338,7 +338,8 @@ void ApplyTheme(ImGuiStyle& st, float scale) {
 
 class LauncherDialog final : public rex::ui::DialogBase {
  public:
-  LauncherDialog() : settings_(rex::GetSettingsRegistry()) {
+  explicit LauncherDialog(rex::ui::IUISystem& ui)
+      : settings_(rex::GetSettingsRegistry()), ui_(ui) {
     factory_ = REX_INTERFACE(rex::filesystem::IFileSystemFactory);
     content_dir_ = REX_PATHS().user_root.Get() / "0000000000000000" / "445007F4" / "00000002";
     game_root_ = fs::path(std::u8string_view(reinterpret_cast<const char8_t*>(
@@ -362,6 +363,8 @@ class LauncherDialog final : public rex::ui::DialogBase {
     mips_ = Text("gpu.xenos.generate_missing_mips") == "true";
     vsync_ = Text("gpu.vsync") == "true";
     fullscreen_ = Text("ui.fullscreen") == "true";
+    monitor_ = std::atoi(Text("ui.monitor").c_str());
+    quiet_ = Text("apu.mute_unfocused") == "true";
     lod_bias_ = static_cast<float>(std::atof(Text("gpu.xenos.texture_lod_bias").c_str()));
     show_launcher_ = Text("onechanz.show_launcher") != "false";
     english_ = Text("onechanz.english") != "false";
@@ -373,6 +376,7 @@ class LauncherDialog final : public rex::ui::DialogBase {
         std::atoi(Text("gpu.xenos.present_fsr_sharpness_reduction").c_str()), 0, 200) / 2;
     cas_sharpness_ = std::clamp(std::atoi(Text("gpu.xenos.present_cas_sharpness").c_str()), 0, 100);
     keyboard_ = Text("hid.mnk_mode") == "true";
+    apart_ = Text("hid.mnk_own_user") == "true";
   }
 
   std::optional<bool> choice;  // true: play, false: quit
@@ -611,11 +615,39 @@ class LauncherDialog final : public rex::ui::DialogBase {
     DrawJob(english_job_);
     Section("DISPLAY AND INPUT");
     ImGui::Checkbox("Fullscreen", &fullscreen_);
+    ImGui::SameLine(150 * s_);
     ImGui::Checkbox("VSync", &vsync_);
-    ImGui::Checkbox("Keyboard as controller", &keyboard_);
+    DrawMonitor();
+    ImGui::Checkbox("Mute in the background", &quiet_);
+    ImGui::SetItemTooltip("No sound while another window is in front.");
+    ImGui::Checkbox("Keyboard and mouse", &keyboard_);
+    ImGui::SetItemTooltip("Plays with them too. The Controls tab of OneeChanZSetup.exe changes the keys.");
+    ImGui::Checkbox("Co-op with keyboard and controller", &apart_);
+    ImGui::SetItemTooltip(
+        "For Tag Play: the keyboard is player 1 and the controller player 2.\n"
+        "Press Start on the keyboard first, or the game won't save.");
     ImGui::Checkbox("Show this launcher at startup", &show_launcher_);
     ImGui::SetItemTooltip("Off: the game starts directly. Hold Shift while starting it to see this again.");
     ImGui::EndTable();
+  }
+
+  // Only with more than one monitor, or when the one chosen before is not connected: it stays chosen.
+  void DrawMonitor() {
+    const auto displays = ui_.GetDisplays();
+    if (displays.size() < 2 && monitor_ <= int(displays.size())) return;
+    auto label = [](const rex::ui::Monitor& d) {
+      return std::format("{}: {} ({} x {})", d.index, d.name, d.width, d.height);
+    };
+    std::string current = std::format("{}: not connected", monitor_);
+    for (const auto& d : displays)
+      if (d.index == std::max(monitor_, 1)) current = label(d);
+    ImGui::SetNextItemWidth(230 * s_);
+    if (ImGui::BeginCombo("Monitor", current.c_str())) {
+      for (const auto& d : displays)
+        if (ImGui::Selectable(label(d).c_str(), d.index == std::max(monitor_, 1)))
+          monitor_ = d.index;
+      ImGui::EndCombo();
+    }
   }
 
   void DrawFooter(bool busy) {
@@ -757,6 +789,8 @@ class LauncherDialog final : public rex::ui::DialogBase {
         !Set("gpu.xenos.generate_missing_mips", mips_ ? "true" : "false") ||
         !Set("gpu.vsync", vsync_ ? "true" : "false") ||
         !Set("ui.fullscreen", fullscreen_ ? "true" : "false") ||
+        !Set("ui.monitor", std::to_string(monitor_)) ||
+        !Set("apu.mute_unfocused", quiet_ ? "true" : "false") ||
         !Set("gpu.xenos.texture_lod_bias", std::format("{:.1f}", lod_bias_)) ||
         !Set("gpu.xenos.present_effect", upscale_ == 1 ? "fsr" : upscale_ == 2 ? "cas" : "bilinear") ||
         !Set("gpu.xenos.present_fsr_sharpness_reduction", std::to_string((100 - fsr_sharpness_) * 2)) ||
@@ -764,7 +798,8 @@ class LauncherDialog final : public rex::ui::DialogBase {
         !Set("gpu.xenos.swap_post_effect", aa_ == 1 ? "fxaa" : aa_ == 2 ? "fxaa_extreme" : "none") ||
         !Set("onechanz.english", english_ ? "true" : "false") ||
         !Set("onechanz.show_launcher", show_launcher_ ? "true" : "false") ||
-        !Set("hid.mnk_mode", keyboard_ ? "true" : "false") || !SaveConfig())
+        !Set("hid.mnk_mode", keyboard_ ? "true" : "false") ||
+        !Set("hid.mnk_own_user", apart_ ? "true" : "false") || !SaveConfig())
       return;
     if (!settings_.GetRestartPending().empty()) {
       rex::app::RequestRestart({"--play"});
@@ -775,14 +810,16 @@ class LauncherDialog final : public rex::ui::DialogBase {
   }
 
   rex::SettingsRegistry& settings_;
+  rex::ui::IUISystem& ui_;
   rex::filesystem::IFileSystemFactory* factory_ = nullptr;
   fs::path content_dir_, game_root_, install_dest_;
   bool game_ready_ = false, english_tried_ = false;
   std::array<char, 1024> iso_{}, dlc_{};
   std::vector<Package> packages_;
   Job game_job_, dlc_job_, english_job_;
-  int scale_ = 2, aniso_ = 5, upscale_ = 0, aa_ = 0, fsr_sharpness_ = 90, cas_sharpness_ = 0;
-  bool mips_ = true, vsync_ = true, fullscreen_ = true, keyboard_ = false, show_launcher_ = true, english_ = true;
+  int scale_ = 2, aniso_ = 5, upscale_ = 0, aa_ = 0, fsr_sharpness_ = 90, cas_sharpness_ = 0, monitor_ = 0;
+  bool mips_ = true, vsync_ = true, fullscreen_ = true, keyboard_ = false, apart_ = false,
+       quiet_ = false, show_launcher_ = true, english_ = true;
   float lod_bias_ = 2.2f;
   std::string error_;
   float s_ = 1;
@@ -794,7 +831,7 @@ class LauncherDialog final : public rex::ui::DialogBase {
 }  // namespace
 
 bool RunLauncher(rex::app::TitleApp& app) {
-  LauncherDialog dialog;
+  LauncherDialog dialog(app.GetUI());
   {
     auto shown = app.GetUI().AddDialog(dialog);
     while (!dialog.choice && app.RunFrame()) {

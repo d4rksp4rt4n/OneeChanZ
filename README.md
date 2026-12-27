@@ -58,8 +58,11 @@ frame rate, fixes for glitches, and options that make sense on a PC.
 - **Launcher:** Installs the game files and DLC and changes every option before the game starts. It can be turned off
   to start the game directly.
 - **DLC support:** Aya & Saki, costumes and accessories work, installed from your own packages.
-- **Controller or keyboard:** Xbox controllers work as they are, and the keyboard can act as a controller, with
-  keys you can change.
+- **Controls you can change:** Every key, mouse button and controller button, in the setup's Controls tab. Two layouts are
+  ready to use: mouse and keyboard, or keyboard only. Each stick has its own dead zone, for worn controllers.
+- **Two players:** The game's Tag Play, with two controllers, or with one controller and the keyboard.
+- **Save backups:** The last ten copies of your saves, made as the game starts.
+- **Monitor and sound:** Choose the monitor the game opens on, and mute it while another window is in front.
 - **PC wording:** In English, messages say "this PC" instead of "the Xbox 360 console".
 - **Recomp Achievements:** Started from RecompLauncher, the game hands it its achievements and each unlock as it
   happens, through the [Recomp Achievements](https://github.com/elripalda/RecompAchievements) library. Outside the
@@ -77,12 +80,13 @@ The setup installs both. For a manual build, extract `default.xexp` from the tit
 ReXGlue applies it both when recompiling and at runtime.
 
 ## Setup
-Build `setup\OneeChanZSetup.exe` with `setup\build.bat` (or take it from Releases), put it in an empty folder and run it.
-It fetches the source and the patched SDK (`build-sdk.ps1`), extracts the game, recompiles and builds it.
+Take `OneeChanZSetup.exe` from Releases (or build it with `setup\build.bat`), put it in an empty folder and run it. On the
+**Home** tab, choose your disc image or its extracted folder and the title update, then press **SET UP**. It goes through five
+steps: the build tools, the source, the patched SDK (`build-sdk.ps1`), the game files and the game itself. If a step
+stops, the window says which one and why, and **TRY AGAIN** continues from there.
 
-On the *Setup* page, if *Build tools* doesn't show a green check, press **Install tools**. It downloads a portable toolchain
-(about 1.6 GB, 1.4 GB on disk) into `tools\toolchain`, without administrator rights and without
-touching the rest of your system:
+The build tools are a portable toolchain (about 1.6 GB, 1.4 GB on disk) in `tools\toolchain`, downloaded without
+administrator rights and without touching the rest of your system:
 
 - LLVM 22 (Clang and lld), CMake, Ninja, Python and MinGit;
 - the MSVC C++ runtime libraries and Windows SDK, fetched from Microsoft with
@@ -92,8 +96,9 @@ touching the rest of your system:
 If your PC lacks a recent Visual C++ runtime, which the game needs, it installs that too, and Windows
 asks you to allow it.
 
-On the *Play* page, **Open the game launcher** opens the game's own launcher with the same options. **Desktop shortcut** puts an
-OneeChanZ icon on your desktop that starts the game.
+Then press **PLAY**. The options are on the **Settings** and **Controls** tabs, and the **DLC** tab installs your packages. On
+**Home**, **Open the game launcher** opens the game's own launcher, **Desktop shortcut** puts an OneeChanZ icon on your
+desktop that starts the game, and **Set up and build** builds it again.
 
 ### With RecompLauncher
 
@@ -132,8 +137,12 @@ folder. Run `onechanz.exe`; `--play` skips the launcher.
 | Anti-aliasing | FXAA or FXAA extreme, applied at the game's resolution before upscaling. |
 | Generate missing mipmaps | Less shimmer on distant textures the game ships without mipmaps. |
 | Distance blur | Softens distant textures that have their own mipmaps; higher shimmers less but is blurrier. |
-| Keyboard as controller | Play with the keyboard (see *Keyboard controls*). |
+| Proportional text | Spaces letters by their width; off keeps the console's even spacing. |
 | VSync, Fullscreen | |
+| Monitor | The one the game opens on. Shown when there is more than one. |
+| Mute in the background | No sound while another window is in front. |
+| Keyboard and mouse | Play with them too (see *Controls*). |
+| Co-op with keyboard and controller | Two players instead of one (see *Controls*). |
 
 They are saved in `onechanz.toml`, next to the game. More about some of them:
 
@@ -147,44 +156,64 @@ instead of every frame-sized one. 0 copies them all, which is slower and looks t
 
 `gpu.xenos.texture_lod_bias = 2.2` (patched SDK, `patches\0002`) samples textures that have their own mips
 that many levels blurrier, which stops the floor and fences shimmering in the distance. Mip-less UI art
-is left alone; mipped full-screen art (loading screens) gets slightly softer. *Distance blur* in the launcher.
+is left alone; mipped full-screen art (loading screens) gets slightly softer. *Distance blur* in the setup and the launcher.
 
 `gpu.xenos.shadow_softness = 1` (patched SDK, `patches\0009`) keeps the edges of the characters' shadows as soft as
 on the console at any internal resolution, and smooths them. 0 gives hard edges, up to 4 makes them wider.
 
 `gpu.xenos.present_effect` (patched SDK, `patches\0007`) picks how the picture is scaled to the screen: `bilinear`, `fsr`
-(AMD FSR 1, sharp edges from a lower resolution) or `cas` (AMD CAS). *Upscaling* and *Sharpness* in the launcher.
+(AMD FSR 1, sharp edges from a lower resolution) or `cas` (AMD CAS). *Upscaling* and *Sharpness* in the setup and the launcher.
 
 `onechanz.english = false` (*Language*) plays the original Japanese. The English files are built from your own game files the
 first time they are needed, into `<game folder>\English` (about 400 MB); the game's own files are never changed.
 `translation\english.bin` holds only the translated text and redrawn pictures, plus where to copy the rest from
 (`src\english.cpp`). A game file that isn't the original release is left out and stays as it is.
 
-### Keyboard controls
+### Controls
 
-With *Keyboard as controller* on, the keyboard acts as an Xbox 360 controller:
+On the setup's **Controls** tab, click a key or button and press the one you want instead. If something else already uses it,
+the two swap. **Esc** cancels. For a controller, you can also pick the button from the list, which works with PlayStation
+and other pads. The game's own prompts keep showing the Xbox buttons.
 
-| Controller | Keys |
-|---|---|
-| Left stick (move) | W A S D |
-| Right stick (camera) | Arrow keys |
-| A | Space or `;` |
-| B | Backspace or `'` |
-| X | L |
-| Y | P |
-| LB / RB | 1 / 3 |
-| LT / RT | Q or I / E or O |
-| Start | Enter or X |
-| Back | Tab or Z |
-| D-pad | Shift + arrow keys |
-| Left / right stick click | F / K |
+**Use them to play** turns the keyboard and mouse on. They play as an Xbox 360 controller, with one of these layouts or your
+own:
 
-To change a key, add a `keybind_*` line under `[hid]` in `onechanz.toml`, for example
-`keybind_x = "J"`; several keys are separated by commas (`keybind_a = "Space,J"`). The names are
-`keybind_a`, `_b`, `_x`, `_y`, `_left_shoulder`, `_right_shoulder`, `_left_trigger`, `_right_trigger`,
-`_start`, `_back`, `_dpad_up`/`_down`/`_left`/`_right`, `_lstick_up`/`_down`/`_left`/`_right`,
-`_rstick_up`/`_down`/`_left`/`_right`, `_lstick_press` and `_rstick_press`. `mnk_mouse = true` makes the
-mouse move the camera.
+| Action | Xbox 360 | Mouse and keyboard | Keyboard only |
+|---|---|---|---|
+| Move | Left stick | W A S D | W A S D |
+| Camera | Right stick | Mouse, or I J K L | Arrow keys |
+| Attack 1 | X | Left click | L |
+| Attack 2 | Y | E | P |
+| Sub-weapon | B | F | Backspace or `'` |
+| Jump | A | Space | Space or `;` |
+| Recover blood | X + A | X | C |
+| Vamp Skill | Y + B | C | V |
+| Lock on | RB | Right click | 3 |
+| Clean the weapon, reload | LB | Middle click or R | 1 |
+| Change weapon | LT | Mouse wheel or Q | Q or I |
+| Step, dash | RT | Shift | E or O |
+| Pause | Start | Enter or Esc | Enter or X |
+| Camp menu | Back | Tab | Tab or Z |
+| Taunt / switch partner | D-pad up / down | Arrow keys | Shift + arrow keys |
+| Switch target, right stick press | Stick presses | Z, V | F, K |
+
+**Two players.** *Tag Play*, under *Mission*, needs no setting with two controllers. To play it with the keyboard and one
+controller, turn on **Co-op with a controller**; otherwise both control the same player. Press Start on the keyboard at the
+title screen: it holds the save, and a controller that starts first plays without saving.
+
+By hand, these are the `keybind_*` lines under `[hid]` in `onechanz.toml` (`keybind_x = "LMB"`, several keys separated by
+commas; a key on two buttons presses both), `pad_remap` for the controller (`"a=x,x=a"` swaps A and X),
+`left_stick_deadzone` and `right_stick_deadzone` (0 to 0.5), `mnk_own_user` for co-op, and `mnk_mouse` and
+`mnk_sensitivity` for the mouse, which works as the right stick.
+
+### Save backups
+
+Each time the game starts, it copies your saves and achievements to `user\backups`, next to `onechanz.exe`, in a folder named
+after the date and time. It does so only when they changed since the last copy, and keeps the last ten. **Save backups** on
+the setup's **Home** tab opens that folder.
+
+To go back to one, close the game and copy what's inside its folder into `user`, replacing the files there. To keep one for
+good, rename its folder.
 
 ### Updating
 
@@ -205,7 +234,7 @@ changed.
 - **`src/english.cpp`** and **`translation/english.bin`**: Build the English files from the player's own game files.
   **`src/achievements_en.h`** has the achievement texts.
 
-- **`src/launcher.cpp`**: The launcher.
+- **`src/launcher.cpp`**: The launcher. **`src/save_backup.cpp`**: The save backups.
 
 - **`patches/`**: Changes to the ReXGlue SDK:
   - `0001` adds `gpu.xenos.generate_missing_mips`, which generates missing mipmaps for DXT textures.
@@ -224,6 +253,9 @@ changed.
   - `0012` stops a game timer from filling the system memory in about 18 minutes, after which a level could load without its
     characters.
   - `0013` keeps the reason at the end of the log when the graphics card is lost, so crash reports include it.
+  - `0014` adds `hid.pad_remap`, which swaps controller buttons, and lets Shift, Ctrl, Alt and the mouse wheel be used as keys.
+    Holding one of the first three no longer stops the other keys. The stick dead zones work in every direction.
+  - `0015` adds `hid.mnk_own_user`, which gives the keyboard and mouse a player of their own, with the controllers after it.
 
   Except `0002`, `0003`, `0009`, `0011`, `0012` and `0013`, they come from [OneeVorteX](https://github.com/d4rksp4rt4n/OneeVorteX), the port of
   *Onechanbara: Bikini Samurai Squad*.

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Onechanbara Z: Kagura",
+  "wikidata": "Q30892965",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "project": "OneeChanZ",
+  "status": "released",
+  "targets": ["Windows"],
+  "toolchain": "Rexglue",
+  "launchers": [{ "path": "recomplauncher.json" }]
+}
