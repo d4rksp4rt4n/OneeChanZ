@@ -48,7 +48,7 @@ class Package { public string File, Name, Display; public DlcState State; }
 
 class Setup
 {
-    public const string Version = "1.1.1";
+    public const string Version = "1.2";
     const string RepoUrl = "https://github.com/d4rksp4rt4n/OneeChanZ.git";
     // SHA-1 of default.xexp in the title update (0.0.2.3) the port is built for.
     const string UpdateSha1 = "27681C6906E19ED2A3E3038F14669D3D59E64DC4";

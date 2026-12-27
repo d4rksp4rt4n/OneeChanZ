@@ -110,7 +110,7 @@ license for the build tools, and it builds the source of that release (its `setu
 rights. Play starts the game through `OneeChanZSetup.exe --play`, and the options below are on the launcher's page for
 the game. Windows only: the build uses PowerShell and Windows tools.
 
-`setup\package.ps1` builds the setup and packs the release zip with `recomplauncher.json` in it.
+`setup\package.ps1` builds the setup and packs the release `.7z` with `recomplauncher.json` in it.
 
 ### Manual build
 
