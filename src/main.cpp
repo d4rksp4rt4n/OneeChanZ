@@ -8,6 +8,7 @@
 
 #include <rex/app/title_app.h>
 #include <rex/kernel/title_runtime.h>
+#include <rex/hid/input_system.h>
 #include <rex/logging/log_category.h>
 #include <rex/path_settings.h>
 #include <rex/platform.h>
@@ -66,6 +67,10 @@ class OnechanZApp : public rex::app::TitleApp {
     if (auto r = onechanz::ApplyLanguage(title); !r) return r;
     // After the language: the launcher gets the achievements' texts as the game shows them.
     StartAchievements(title.GetAchievementManager());
+    // The mouse camera reads the mouse's motion, which needs the pointer held in the window. From here
+    // on, so that the launcher keeps its pointer.
+    if (GetInput().GetSettings().mnk_mode.Get() && onechanz::Settings().mouse_camera.Get())
+      GetInput().SetPointerMode(rex::PointerMode::kLocked);
     return {};
   }
 

@@ -704,7 +704,7 @@ class Setup
         o.Keyboard = Get(lines, "hid", "mnk_mode") == "true";
         o.Coop = Get(lines, "hid", "mnk_own_user") == "true";
         o.Launcher = Get(lines, "onechanz", "show_launcher") != "false";
-        o.Controls.Load(key => Get(lines, "hid", key), o.Keyboard);
+        o.Controls.Load(key => Get(lines, Section(key), key), o.Keyboard);
     }
     // Writes the options; returns an error message or null.
     public string SaveOptions()
@@ -735,7 +735,7 @@ class Setup
             Set(lines, "onechanz", "show_launcher", o.Launcher ? "true" : "false");
             Set(lines, "hid", "mnk_mode", o.Keyboard ? "true" : "false");
             Set(lines, "hid", "mnk_own_user", o.Coop ? "true" : "false");
-            o.Controls.Save((key, value) => Set(lines, "hid", key, value));
+            o.Controls.Save((key, value) => Set(lines, Section(key), key, value));
             Set(lines, "title", "game_root", "'" + GameDir.Replace('\\', '/') + "'");
             File.WriteAllLines(ConfigFile, lines, new UTF8Encoding(false));
             return null;
@@ -766,6 +766,8 @@ class Setup
         }
         return -1;
     }
+    // The Controls tab's settings are the SDK's, except for the mouse camera, which is the port's.
+    static string Section(string key) { return key.StartsWith("mouse_") ? "onechanz" : "hid"; }
     static string Get(List<string> lines, string section, string key)
     {
         int i = FindKey(lines, section, key);

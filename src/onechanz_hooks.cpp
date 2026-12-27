@@ -21,11 +21,13 @@ rex::Result<void> RegisterSettings(rex::SettingsRegistry& registry) { return reg
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
 #include <utility>
 #include <rex/app/app.h>
+#include <rex/hid/input_system.h>
 #include <rex/kernel/heap.h>
 #include <rex/kernel/title_runtime.h>
 #include <rex/logging/log_category.h>
@@ -57,6 +59,37 @@ REX_MIDASM_HOOK(FrameTickC, (PPCRegister& r4)) {
   PaceTimer(next, r4);
 }
 REX_MIDASM_AT(FrameTickC, 0x8257C650, before, r4);
+
+// onechanz.mouse_camera: the mouse's motion goes on top of the right stick's value, after the game
+// has read a controller, taken off its dead zone and scaled the rest to 1. The camera turns in
+// proportion to it, about 3 degrees a tick at 1, and takes more than 1 from the mouse.
+// Only for the first controller, which is always the keyboard's.
+REX_MIDASM_HOOK(MouseCamera, (void* r31)) {
+  struct Pad {  // big-endian, as the game's
+    u8 a[48];
+    u32 right_x, right_y;
+    u8 b[180 - 56];
+    u32 user;
+  };
+  constexpr float kStickPerCount = 0.028f;  // 0.085 degrees
+  constexpr float kLeast = 0.102f;  // the camera ignores 0.1 and less: slow motion adds up first
+  auto* pad = static_cast<Pad*>(r31);
+  if (pad->user != 0 || !onechanz::Settings().mouse_camera.Get()) return;
+  auto* input = REX_INTERFACE(rex::hid::IInputSystem);
+  if (!input || input->GetPointerModeToApply() != rex::PointerMode::kLocked) return;
+  const rex::PointerDelta moved = input->TakeMotion();
+  const float turn = kStickPerCount * onechanz::Settings().mouse_sensitivity.Get() / 100;
+  static float held[2];
+  auto add = [](u32& stick, float& waiting, float by) {
+    waiting += by;
+    if (std::abs(waiting) < kLeast) return;
+    stick = std::byteswap(std::bit_cast<u32>(std::bit_cast<float>(std::byteswap(stick)) + waiting));
+    waiting = 0;
+  };
+  add(pad->right_x, held[0], moved.dx * turn);
+  add(pad->right_y, held[1], -moved.dy * turn);
+}
+REX_MIDASM_AT(MouseCamera, 0x82577D28, before, r31);
 
 // Proportional text. Latin runs are drawn from the half-width font (font00.xpr hnk_00, 16x32-texel
 // cells) with every character a whole cell apart, so "title" reads "t i t l e". sub_8257A6E0 splits a

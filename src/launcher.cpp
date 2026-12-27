@@ -336,6 +336,37 @@ void ApplyTheme(ImGuiStyle& st, float scale) {
   c[ImGuiCol_NavCursor] = kAccent;
 }
 
+// The setup's two layouts for the keyboard and mouse: hid.keybind_* names, then their keys.
+struct KeyRow {
+  const char *name, *mouse, *keys;
+};
+constexpr KeyRow kKeyRows[] = {
+    {"keybind_x", "LMB,X", "L,C"},
+    {"keybind_y", "E,C", "P,V"},
+    {"keybind_b", "F,C", "Quote,Backspace,V"},
+    {"keybind_a", "Space,X", "Semicolon,Space,C"},
+    {"keybind_right_shoulder", "RMB", "3"},
+    {"keybind_left_shoulder", "MMB,R", "1"},
+    {"keybind_left_trigger", "WheelUp,WheelDown,Q", "Q,I"},
+    {"keybind_right_trigger", "Shift", "E,O"},
+    {"keybind_start", "Return,Escape", "X,Return"},
+    {"keybind_back", "Tab", "Z,Tab"},
+    {"keybind_lstick_press", "Z", "F"},
+    {"keybind_rstick_press", "V", "K"},
+    {"keybind_lstick_up", "W", "W"},
+    {"keybind_lstick_down", "S", "S"},
+    {"keybind_lstick_left", "A", "A"},
+    {"keybind_lstick_right", "D", "D"},
+    {"keybind_rstick_up", "I", "Up"},
+    {"keybind_rstick_down", "K", "Down"},
+    {"keybind_rstick_left", "J", "Left"},
+    {"keybind_rstick_right", "L", "Right"},
+    {"keybind_dpad_up", "Up", "Shift+Up"},
+    {"keybind_dpad_down", "Down", "Shift+Down"},
+    {"keybind_dpad_left", "Left", "Shift+Left"},
+    {"keybind_dpad_right", "Right", "Shift+Right"},
+};
+
 class LauncherDialog final : public rex::ui::DialogBase {
  public:
   explicit LauncherDialog(rex::ui::IUISystem& ui)
@@ -375,7 +406,18 @@ class LauncherDialog final : public rex::ui::DialogBase {
     fsr_sharpness_ = 100 - std::clamp(
         std::atoi(Text("gpu.xenos.present_fsr_sharpness_reduction").c_str()), 0, 200) / 2;
     cas_sharpness_ = std::clamp(std::atoi(Text("gpu.xenos.present_cas_sharpness").c_str()), 0, 100);
-    keyboard_ = Text("hid.mnk_mode") == "true";
+    // No keys set: the SDK's own, which are the keyboard-only ones.
+    const bool mouse = Text("onechanz.mouse_camera") == "true";
+    auto same = [&](auto keys) {
+      return std::ranges::all_of(kKeyRows, [&](const KeyRow& r) { return Key(r) == keys(r); });
+    };
+    layout_ = mouse && same([](const KeyRow& r) { return std::string(r.mouse); }) ? kMouseKeys
+              : !mouse && (same([](const KeyRow& r) { return std::string(r.keys); }) ||
+                           same([&](const KeyRow& r) { return DefaultKey(r); }))
+                  ? kKeysOnly
+                  : kOwnKeys;
+    own_keys_ = layout_ == kOwnKeys;
+    if (Text("hid.mnk_mode") != "true") layout_ = kNoKeys;
     apart_ = Text("hid.mnk_own_user") == "true";
   }
 
@@ -620,12 +662,16 @@ class LauncherDialog final : public rex::ui::DialogBase {
     DrawMonitor();
     ImGui::Checkbox("Mute in the background", &quiet_);
     ImGui::SetItemTooltip("No sound while another window is in front.");
-    ImGui::Checkbox("Keyboard and mouse", &keyboard_);
-    ImGui::SetItemTooltip("Plays with them too. The Controls tab of OneeChanZSetup.exe changes the keys.");
+    ImGui::SetNextItemWidth(230 * s_);
+    const char* const layouts[] = {"Off", "Mouse and keyboard", "Keyboard only", "Your own keys"};
+    ImGui::Combo("Keyboard", &layout_, layouts, own_keys_ ? 4 : 3);
+    ImGui::SetItemTooltip("Plays with them too. The Controls tab of OneeChanZSetup.exe shows and changes the keys.");
+    ImGui::BeginDisabled(layout_ == kNoKeys);
     ImGui::Checkbox("Co-op with keyboard and controller", &apart_);
     ImGui::SetItemTooltip(
         "For Tag Play: the keyboard is player 1 and the controller player 2.\n"
         "Press Start on the keyboard first, or the game won't save.");
+    ImGui::EndDisabled();
     ImGui::Checkbox("Show this launcher at startup", &show_launcher_);
     ImGui::SetItemTooltip("Off: the game starts directly. Hold Shift while starting it to see this again.");
     ImGui::EndTable();
@@ -781,6 +827,20 @@ class LauncherDialog final : public rex::ui::DialogBase {
     return bool(out);
   }
 
+  std::string Key(const KeyRow& row) const { return Text(std::format("hid.{}", row.name)); }
+
+  std::string DefaultKey(const KeyRow& row) const {
+    auto s = settings_.Find(std::format("hid.{}", row.name));
+    return s ? (*s)->GetDefaultText() : std::string();
+  }
+  bool SetKeys() {
+    if (!Set("hid.mnk_mode", layout_ != kNoKeys ? "true" : "false")) return false;
+    if (layout_ != kMouseKeys && layout_ != kKeysOnly) return true;
+    for (const KeyRow& row : kKeyRows)
+      if (!Set(std::format("hid.{}", row.name), layout_ == kMouseKeys ? row.mouse : row.keys)) return false;
+    return Set("onechanz.mouse_camera", layout_ == kMouseKeys ? "true" : "false");
+  }
+
   void Play() {
     error_.clear();
     const std::string scale = std::to_string(scale_);
@@ -798,7 +858,7 @@ class LauncherDialog final : public rex::ui::DialogBase {
         !Set("gpu.xenos.swap_post_effect", aa_ == 1 ? "fxaa" : aa_ == 2 ? "fxaa_extreme" : "none") ||
         !Set("onechanz.english", english_ ? "true" : "false") ||
         !Set("onechanz.show_launcher", show_launcher_ ? "true" : "false") ||
-        !Set("hid.mnk_mode", keyboard_ ? "true" : "false") ||
+        !SetKeys() ||
         !Set("hid.mnk_own_user", apart_ ? "true" : "false") || !SaveConfig())
       return;
     if (!settings_.GetRestartPending().empty()) {
@@ -817,8 +877,10 @@ class LauncherDialog final : public rex::ui::DialogBase {
   std::array<char, 1024> iso_{}, dlc_{};
   std::vector<Package> packages_;
   Job game_job_, dlc_job_, english_job_;
+  enum { kNoKeys, kMouseKeys, kKeysOnly, kOwnKeys };
+  int layout_ = kNoKeys;
   int scale_ = 2, aniso_ = 5, upscale_ = 0, aa_ = 0, fsr_sharpness_ = 90, cas_sharpness_ = 0, monitor_ = 0;
-  bool mips_ = true, vsync_ = true, fullscreen_ = true, keyboard_ = false, apart_ = false,
+  bool mips_ = true, vsync_ = true, fullscreen_ = true, apart_ = false, own_keys_ = false,
        quiet_ = false, show_launcher_ = true, english_ = true;
   float lod_bias_ = 2.2f;
   std::string error_;

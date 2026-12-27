@@ -239,7 +239,7 @@
         {
           "label": "Mouse and keyboard",
           "set": {
-            "hid/mnk_mode": "true", "hid/mnk_mouse": "true", "hid/keybind_x": "'LMB,X'",
+            "hid/mnk_mode": "true", "onechanz/mouse_camera": "true", "hid/keybind_x": "'LMB,X'",
             "hid/keybind_y": "'E,C'", "hid/keybind_b": "'F,C'", "hid/keybind_a": "'Space,X'",
             "hid/keybind_right_shoulder": "'RMB'", "hid/keybind_left_shoulder": "'MMB,R'",
             "hid/keybind_left_trigger": "'WheelUp,WheelDown,Q'", "hid/keybind_right_trigger": "'Shift'",
@@ -254,7 +254,7 @@
         {
           "label": "Keyboard only",
           "set": {
-            "hid/mnk_mode": "true", "hid/mnk_mouse": "false", "hid/keybind_x": "'L,C'",
+            "hid/mnk_mode": "true", "onechanz/mouse_camera": "false", "hid/keybind_x": "'L,C'",
             "hid/keybind_y": "'P,V'", "hid/keybind_b": "'Quote,Backspace,V'", "hid/keybind_a": "'Semicolon,Space,C'",
             "hid/keybind_right_shoulder": "'3'", "hid/keybind_left_shoulder": "'1'",
             "hid/keybind_left_trigger": "'Q,I'", "hid/keybind_right_trigger": "'E,O'",
@@ -281,9 +281,9 @@
     },
     {
       "id": "mouse_speed", "label": "Mouse sensitivity", "group": "Controls",
-      "help": "How far the mouse turns the camera.",
-      "slider": { "key": "hid/mnk_sensitivity", "min": 0.1, "max": 4, "step": 0.05, "format": "%.2f" },
-      "defaults": { "hid/mnk_sensitivity": "1.0" }
+      "help": "How far the mouse turns the camera, in percent.",
+      "slider": { "key": "onechanz/mouse_sensitivity", "min": 10, "max": 400, "step": 5, "format": "%.0f" },
+      "defaults": { "onechanz/mouse_sensitivity": "100" }
     },
     {
       "id": "left_dead", "label": "Left stick dead zone", "group": "Controls",

@@ -48,7 +48,7 @@ class Controls
     // keyboard: whether playing with it was already on, before the setup had this tab.
     public void Load(Func<string, string> get, bool keyboard)
     {
-        bool set = keyboard || get("mnk_mouse") != null || Inputs.Any(n => get("keybind_" + n) != null);
+        bool set = keyboard || get("mouse_camera") != null || Inputs.Any(n => get("keybind_" + n) != null);
         Keys = (string[])MouseLayout.Clone();
         if (set)
         {
@@ -58,9 +58,9 @@ class Controls
                 foreach (int i in Pairs[p]) keys[i] = keys[i].Except(both[p]).ToArray();
             Keys = keys.Concat(both).Select(k => string.Join(",", k)).ToArray();
         }
-        Mouse = set ? get("mnk_mouse") == "true" : true;
-        double speed;
-        MouseSpeed = double.TryParse(get("mnk_sensitivity"), NumberStyles.Float, CultureInfo.InvariantCulture, out speed) ? (int)Math.Round(Math.Max(0.1, Math.Min(4, speed)) * 100) : 100;
+        Mouse = set ? get("mouse_camera") == "true" : true;
+        int speed;
+        MouseSpeed = int.TryParse(get("mouse_sensitivity"), out speed) ? Math.Max(10, Math.Min(400, speed)) : 100;
         LeftDead = Zone(get("left_stick_deadzone"));
         RightDead = Zone(get("right_stick_deadzone"));
         Pad = Enumerable.Range(0, PadCount).ToArray();
@@ -83,8 +83,8 @@ class Controls
             var keys = new[] { Keys[i] }.Concat(Keys.Skip(Inputs.Length).Where((k, p) => Pairs[p].Contains(i)));
             set("keybind_" + Inputs[i], "'" + string.Join(",", keys.Where(k => k.Length > 0)) + "'");
         }
-        set("mnk_mouse", Mouse ? "true" : "false");
-        set("mnk_sensitivity", (MouseSpeed / 100.0).ToString("0.0#", CultureInfo.InvariantCulture));
+        set("mouse_camera", Mouse ? "true" : "false");
+        set("mouse_sensitivity", MouseSpeed.ToString());
         set("left_stick_deadzone", (LeftDead / 100.0).ToString("0.0#", CultureInfo.InvariantCulture));
         set("right_stick_deadzone", (RightDead / 100.0).ToString("0.0#", CultureInfo.InvariantCulture));
         set("pad_remap", "'" + string.Join(",", Enumerable.Range(0, PadCount).Where(i => Pad[i] != i).Select(i => Inputs[i] + "=" + Inputs[Pad[i]])) + "'");

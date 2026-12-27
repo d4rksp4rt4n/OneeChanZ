@@ -483,7 +483,7 @@
                 <StackPanel x:Name="MouseCard">
                   <TextBlock Style="{StaticResource Section}" Text="KEYBOARD AND MOUSE" Margin="0,0,0,4"/>
                   <CheckBox x:Name="Keyboard" Content="Use them to play" Height="27" Tag="Off: only controllers play."/>
-                  <CheckBox x:Name="MouseCam" Content="Mouse turns the camera" Height="27" Tag="The mouse works as the right stick."/>
+                  <CheckBox x:Name="MouseCam" Content="Mouse turns the camera" Height="27" Tag="The camera follows the mouse exactly, at any speed."/>
                   <CheckBox x:Name="Coop" Content="Co-op with a controller" Height="27" Tag="For Tag Play: the keyboard is player 1 and the controller player 2. Press Start on the keyboard first, or the game won't save."/>
                   <DockPanel Margin="0,3,0,0"><TextBlock x:Name="MouseSpeedText" DockPanel.Dock="Right" Style="{StaticResource Muted}"/><TextBlock Text="Mouse sensitivity"/></DockPanel>
                   <Slider x:Name="MouseSpeed" Minimum="10" Maximum="400" TickFrequency="5" LargeChange="10" SmallChange="5" Value="100" Margin="0,0,0,8" Tag="How far the camera turns when you move the mouse."/>

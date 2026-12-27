@@ -141,7 +141,7 @@ folder. Run `onechanz.exe`; `--play` skips the launcher.
 | VSync, Fullscreen | |
 | Monitor | The one the game opens on. Shown when there is more than one. |
 | Mute in the background | No sound while another window is in front. |
-| Keyboard and mouse | Play with them too (see *Controls*). |
+| Keyboard | Play with the keyboard and mouse, or with the keyboard only (see *Controls*). |
 | Co-op with keyboard and controller | Two players instead of one (see *Controls*). |
 
 They are saved in `onechanz.toml`, next to the game. More about some of them:
@@ -203,8 +203,8 @@ title screen: it holds the save, and a controller that starts first plays withou
 
 By hand, these are the `keybind_*` lines under `[hid]` in `onechanz.toml` (`keybind_x = "LMB"`, several keys separated by
 commas; a key on two buttons presses both), `pad_remap` for the controller (`"a=x,x=a"` swaps A and X),
-`left_stick_deadzone` and `right_stick_deadzone` (0 to 0.5), `mnk_own_user` for co-op, and `mnk_mouse` and
-`mnk_sensitivity` for the mouse, which works as the right stick.
+`left_stick_deadzone` and `right_stick_deadzone` (0 to 0.5), and `mnk_own_user` for co-op. `mouse_camera` and
+`mouse_sensitivity` are under `[onechanz]`.
 
 ### Save backups
 
@@ -228,6 +228,8 @@ changed.
     from the previous frame, so it sometimes read characters in the middle of their ground check. The hook clears
     the flag before each request.
   - `SkipStorageBoxes` and `ShortBootLoadingBox` shorten the start. Save and load errors still show.
+  - `MouseCamera` adds the mouse's motion to the right stick after the game has taken off its dead zone, so the camera
+    follows the mouse at any speed.
   - The `quit_menu` hooks add QUIT to the main menu, with letters taken from the menu's own pictures.
   - The text hooks space letters by their width (`onechanz.proportional_text = false` turns them off).
 

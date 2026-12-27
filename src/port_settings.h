@@ -16,6 +16,10 @@ class PortSettings final : public rex::SettingOwner {
               "Use the English files in <game_root>\\English, if any; off plays the original Japanese");
   REX_SETTING(bool, proportional_text, true,
               "Space Latin letters by their width (the console gives every letter the same cell)");
+  REX_SETTING(bool, mouse_camera, false,
+              "The mouse turns the camera, when keyboard and mouse are on (hid.mnk_mode); restart to apply");
+  REX_SETTING(i32, mouse_sensitivity, 100, "How far the mouse turns the camera, in percent",
+              rex::Range{10, 400});
   REX_SETTING(bool, show_launcher, true,
               "Open the launcher at startup; off starts the game directly (hold Shift or pass "
               "--launcher to see it again)");
