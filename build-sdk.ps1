@@ -4,10 +4,19 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\vsdevshell.ps1"  # also puts the toolchain's Git on PATH
 $src = "$PSScriptRoot\..\tools\rexglue-src"
 if (-not (Test-Path $src)) {
-  git clone --depth 1 --branch v0.13.1 --recurse-submodules --shallow-submodules https://github.com/rexglue/rexglue-sdk.git $src
+  git clone --depth 1 --branch v0.13.1 https://github.com/rexglue/rexglue-sdk.git $src
   if ($LASTEXITCODE) { exit $LASTEXITCODE }
   git -C $src checkout -b oneevortex/generate-missing-mips
 }
+# Outside the block above, so a download that stopped halfway is finished on the next run (--force: Git skips
+# the files of a submodule that it had only cloned). Tried three times:
+# an antivirus scanning the new files can make a write fail with "Permission denied".
+foreach ($try in 1..3) {
+  git -C $src submodule update --init --force --depth 1
+  if (-not $LASTEXITCODE) { break }
+  Start-Sleep 5
+}
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
 # Each patch is one commit on top of v0.13.1, so the patches past that count are new (an older
 # setup's SDK gets the ones added since).
 $patches = @(Get-ChildItem "$PSScriptRoot\patches\*.patch" | Sort-Object Name | ForEach-Object FullName)
