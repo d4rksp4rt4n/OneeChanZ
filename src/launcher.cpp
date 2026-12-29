@@ -399,6 +399,8 @@ class LauncherDialog final : public rex::ui::DialogBase {
     lod_bias_ = static_cast<float>(std::atof(Text("gpu.xenos.texture_lod_bias").c_str()));
     show_launcher_ = Text("onechanz.show_launcher") != "false";
     english_ = Text("onechanz.english") != "false";
+    fov_ = std::clamp(std::atoi(Text("onechanz.fov_scale").c_str()), 50, 150);
+    skip_intro_ = Text("onechanz.skip_intro") == "true";
     const std::string effect = Text("gpu.xenos.present_effect"), aa = Text("gpu.xenos.swap_post_effect");
     upscale_ = effect == "fsr" ? 1 : effect == "cas" ? 2 : 0;
     aa_ = aa == "fxaa" ? 1 : aa == "fxaa_extreme" ? 2 : 0;
@@ -644,6 +646,9 @@ class LauncherDialog final : public rex::ui::DialogBase {
     ImGui::SetNextItemWidth(150 * s_);
     ImGui::SliderFloat("Distance blur", &lod_bias_, 0.0f, 4.0f, "%.1f");
     ImGui::SetItemTooltip("Samples mipmapped textures this many levels blurrier: less shimmer in the distance.");
+    ImGui::SetNextItemWidth(150 * s_);
+    ImGui::SliderInt("Field of view", &fov_, 50, 150, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetItemTooltip("100%% is the game's own view; higher shows more around you.");
     ImGui::TableNextColumn();
     Section("LANGUAGE");
     std::error_code ec;
@@ -672,6 +677,8 @@ class LauncherDialog final : public rex::ui::DialogBase {
         "For Tag Play: the keyboard is player 1 and the controller player 2.\n"
         "Press Start on the keyboard first, or the game won't save.");
     ImGui::EndDisabled();
+    ImGui::Checkbox("Skip logos and notices", &skip_intro_);
+    ImGui::SetItemTooltip("Starts at the title screen.");
     ImGui::Checkbox("Show this launcher at startup", &show_launcher_);
     ImGui::SetItemTooltip("Off: the game starts directly. Hold Shift while starting it to see this again.");
     ImGui::EndTable();
@@ -857,6 +864,8 @@ class LauncherDialog final : public rex::ui::DialogBase {
         !Set("gpu.xenos.present_cas_sharpness", std::to_string(cas_sharpness_)) ||
         !Set("gpu.xenos.swap_post_effect", aa_ == 1 ? "fxaa" : aa_ == 2 ? "fxaa_extreme" : "none") ||
         !Set("onechanz.english", english_ ? "true" : "false") ||
+        !Set("onechanz.fov_scale", std::to_string(fov_)) ||
+        !Set("onechanz.skip_intro", skip_intro_ ? "true" : "false") ||
         !Set("onechanz.show_launcher", show_launcher_ ? "true" : "false") ||
         !SetKeys() ||
         !Set("hid.mnk_own_user", apart_ ? "true" : "false") || !SaveConfig())
@@ -879,9 +888,10 @@ class LauncherDialog final : public rex::ui::DialogBase {
   Job game_job_, dlc_job_, english_job_;
   enum { kNoKeys, kMouseKeys, kKeysOnly, kOwnKeys };
   int layout_ = kNoKeys;
-  int scale_ = 2, aniso_ = 5, upscale_ = 0, aa_ = 0, fsr_sharpness_ = 90, cas_sharpness_ = 0, monitor_ = 0;
+  int scale_ = 2, aniso_ = 5, upscale_ = 0, aa_ = 0, fsr_sharpness_ = 90, cas_sharpness_ = 0, monitor_ = 0,
+      fov_ = 100;
   bool mips_ = true, vsync_ = true, fullscreen_ = true, apart_ = false, own_keys_ = false,
-       quiet_ = false, show_launcher_ = true, english_ = true;
+       quiet_ = false, show_launcher_ = true, english_ = true, skip_intro_ = false;
   float lod_bias_ = 2.2f;
   std::string error_;
   float s_ = 1;

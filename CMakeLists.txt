@@ -16,7 +16,7 @@ endif ()
 rexglue_project(onechanz OUTPUT_DIR generated/default)
 
 # Host sources. src/main.cpp stays on the executable.
-set(ONECHANZ_HOST_SOURCES src/onechanz_hooks.cpp src/launcher.cpp src/english.cpp src/save_backup.cpp)
+set(ONECHANZ_HOST_SOURCES src/onechanz_hooks.cpp src/launcher.cpp src/english.cpp src/save_backup.cpp src/shader_list.cpp)
 
 # OBJECT and never STATIC, an archive drops the REX_EXPORT symbols.
 add_library(onechanz_common OBJECT ${ONECHANZ_HOST_SOURCES})

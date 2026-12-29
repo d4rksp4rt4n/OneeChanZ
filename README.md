@@ -38,11 +38,14 @@ frame rate, fixes for glitches, and options that make sense on a PC.
   distant surfaces shimmer less.
 - **Distance blur control:** Softens distant floors and fences that would still shimmer, by an amount you choose.
 - **Anisotropic filtering:** Up to 16x, for clear textures at steep viewing angles.
+- **Adjustable field of view:** From 50% to 150% of the game's own view.
 - **Anti-aliasing:** Optional FXAA or FXAA extreme.
 
 ### Performance Improvements
 - **Consistent 60 FPS:** Better frame pacing removes the small timer delays that added up and held the game at about 57 FPS,
   below its intended 60.
+- **Less stutter when effects first appear:** The shaders the game is known to use are built while it starts,
+  from the first time you play.
 - **Less GPU work:** The SDK no longer copies parts of the frame that the game is about to overwrite.
 
 ### Glitch Fixes
@@ -54,6 +57,7 @@ frame rate, fixes for glitches, and options that make sense on a PC.
 ### Quality of Life
 - **Faster start:** Skips the storage device question and the "Loading complete" box, and closes the "Loading"
   box as soon as the save is loaded instead of after at least 3 seconds.
+- **Skip the logos:** An option to start at the title screen, without the logos and notices before it.
 - **Quit from the main menu:** A new QUIT option below OPTION closes the game, after asking first.
 - **Launcher:** Installs the game files and DLC and changes every option before the game starts. It can be turned off
   to start the game directly.
@@ -137,6 +141,8 @@ folder. Run `onechanz.exe`; `--play` skips the launcher.
 | Anti-aliasing | FXAA or FXAA extreme, applied at the game's resolution before upscaling. |
 | Generate missing mipmaps | Less shimmer on distant textures the game ships without mipmaps. |
 | Distance blur | Softens distant textures that have their own mipmaps; higher shimmers less but is blurrier. |
+| Field of view | 50% to 150% of the game's own; higher shows more around the character. |
+| Skip logos and notices | Starts at the title screen. Off by default. |
 | Proportional text | Spaces letters by their width; off keeps the console's even spacing. |
 | VSync, Fullscreen | |
 | Monitor | The one the game opens on. Shown when there is more than one. |
@@ -231,10 +237,16 @@ changed.
   - `MouseCamera` adds the mouse's motion to the right stick after the game has taken off its dead zone, so the camera
     follows the mouse at any speed.
   - The `quit_menu` hooks add QUIT to the main menu, with letters taken from the menu's own pictures.
+  - `FovScale` widens or narrows every camera's view (`onechanz.fov_scale`), and `SkipIntro` starts the menus at the title
+    screen (`onechanz.skip_intro`).
   - The text hooks space letters by their width (`onechanz.proportional_text = false` turns them off).
 
 - **`src/english.cpp`** and **`translation/english.bin`**: Build the English files from the player's own game files.
   **`src/achievements_en.h`** has the achievement texts.
+
+- **`src/shader_list.cpp`**: Adds the shaders and pipelines the game is known to use to ReXGlue's shader cache as
+  the game starts. The shaders come from your own copy: `src/shader_list.bin` only says where they are, and is
+  made by `bench/shader_list.py`.
 
 - **`src/launcher.cpp`**: The launcher. **`src/save_backup.cpp`**: The save backups.
 
@@ -273,8 +285,8 @@ The launcher and the setup (*Install DLC*) extract each package to
 
 ## Known limits
 
-- The first time you play, expect a few short stutters: shaders compile the first time each one is needed. They are saved,
-  so later sessions load them at startup.
+- A short stutter is still possible the first time a rare effect appears: its shader may not be in the port's list. It is
+  saved, so later sessions load it at startup.
 - Shadows get sharper with the internal resolution, but the game sets their base size.
 - The game runs at 60 FPS at most: its logic advances a fixed step per frame, so a higher rate would speed it up.
 

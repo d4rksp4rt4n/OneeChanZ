@@ -210,6 +210,14 @@
       "defaults": { "gpu.xenos/texture_lod_bias": "2.2" }
     },
     {
+      "id": "fov",
+      "label": "Field of view",
+      "group": "Graphics",
+      "help": "In percent of the game's own view. Higher shows more around the character.",
+      "slider": { "key": "onechanz/fov_scale", "min": 50, "max": 150, "step": 5, "format": "%.0f" },
+      "defaults": { "onechanz/fov_scale": "100" }
+    },
+    {
       "id": "language",
       "label": "Language",
       "group": "Game",
@@ -219,6 +227,17 @@
         { "label": "Japanese (original)", "set": { "onechanz/english": "false" } }
       ],
       "defaults": { "onechanz/english": "true" }
+    },
+    {
+      "id": "skip_intro",
+      "label": "Skip logos and notices",
+      "group": "Game",
+      "help": "Starts at the title screen.",
+      "choices": [
+        { "label": "On", "set": { "onechanz/skip_intro": "true" } },
+        { "label": "Off", "set": { "onechanz/skip_intro": "false" } }
+      ],
+      "defaults": { "onechanz/skip_intro": "false" }
     },
     {
       "id": "spacing",

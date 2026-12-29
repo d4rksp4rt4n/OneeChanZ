@@ -396,6 +396,7 @@ partial class SetupWindow
     void WireSettings()
     {
         Value("Sharp", "SharpText", v => v + "%");
+        Value("Fov", "FovText", v => v + "%");
         Value("Blur", "BlurText", v => v == 0 ? "Off" : (v / 10.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
         Value("Filter", "FilterText", v => new[] { "Game default", "Off", "1x", "2x", "4x", "8x", "16x" }[v + 1]);
         // Each upscaler keeps its own sharpness; bilinear has none.
@@ -448,10 +449,11 @@ partial class SetupWindow
         Turn(new[] { "AaOff", "AaFxaa", "AaExtreme" }[o.Aa], true);
         Get<Slider>("Filter").Value = o.Filter;
         Get<Slider>("Blur").Value = o.Blur;
+        Get<Slider>("Fov").Value = o.Fov;
         Turn(o.English ? "English" : "Japanese", true);
         ShowMonitors(o.Monitor);
         Turn("Mute", o.MuteBack); Turn("Full", o.Fullscreen); Turn("Vsync", o.Vsync); Turn("Mips", o.Mips);
-        Turn("Spacing", o.Spacing); Turn("Keyboard", o.Keyboard); Turn("Coop", o.Coop); Turn("GameLauncher", o.Launcher);
+        Turn("Spacing", o.Spacing); Turn("Keyboard", o.Keyboard); Turn("Coop", o.Coop); Turn("GameLauncher", o.Launcher); Turn("SkipIntro", o.SkipIntro);
         ShowControls();
     }
 
@@ -496,11 +498,12 @@ partial class SetupWindow
         o.Aa = On("AaExtreme") ? 2 : On("AaFxaa") ? 1 : 0;
         o.Filter = (int)Math.Round(Get<Slider>("Filter").Value);
         o.Blur = (int)Math.Round(Get<Slider>("Blur").Value);
+        o.Fov = (int)Math.Round(Get<Slider>("Fov").Value);
         o.English = !On("Japanese");
         int monitor = Get<Panel>("Monitors").Children.OfType<RadioButton>().ToList().FindIndex(b => b.IsChecked == true) + 1;
         if (monitor > 1 || o.Monitor > 1) o.Monitor = monitor;
         o.MuteBack = On("Mute"); o.Fullscreen = On("Full"); o.Vsync = On("Vsync"); o.Mips = On("Mips");
-        o.Spacing = On("Spacing"); o.Keyboard = On("Keyboard"); o.Coop = On("Coop"); o.Launcher = On("GameLauncher");
+        o.Spacing = On("Spacing"); o.Keyboard = On("Keyboard"); o.Coop = On("Coop"); o.Launcher = On("GameLauncher"); o.SkipIntro = On("SkipIntro");
     }
 
     // ---- DLC ----

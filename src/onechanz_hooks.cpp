@@ -527,3 +527,16 @@ REX_MIDASM_BRANCH(SkipSecondCap, (PPCRegister& r6, PPCRegister& r7)) {
   return std::exchange(body_drawn[part], false);
 }
 REX_MIDASM_AT(SkipSecondCap, 0x8251F734, before, 0x8251F738, r6, r7);
+
+// Field of view: sub_825806F0 builds every camera's projection matrix (vertical FOV f1, aspect f2, near f3,
+// far f4). Scale the angle's tangent, so the game's own zooms keep their proportions.
+REX_MIDASM_HOOK(FovScale, (PPCRegister& f1)) {
+  const int percent = std::clamp(onechanz::Settings().fov_scale.Get(), 50, 150);
+  if (percent != 100) f1.f64 = float(2 * std::atan(std::tan(f1.f64 / 2) * percent / 100));
+}
+REX_MIDASM_AT(FovScale, 0x8258074C, before, f1);
+
+// onechanz.skip_intro: the menus' screens (sub_8230E008) go 1 D3 logo, 2 Tamsoft logo, 3 and 4 notices, 5 title.
+// At startup, go to the title the way the game does after a mission.
+REX_MIDASM_BRANCH(SkipIntro, ()) { return onechanz::Settings().skip_intro.Get(); }
+REX_MIDASM_AT(SkipIntro, 0x8230E308, before, 0x8230E2CC);

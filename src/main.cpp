@@ -24,6 +24,7 @@
 #include "launcher.h"
 #include "port_settings.h"
 #include "save_backup.h"
+#include "shader_list.h"
 
 class OnechanZApp : public rex::app::TitleApp {
  public:
@@ -65,6 +66,8 @@ class OnechanZApp : public rex::app::TitleApp {
 
   rex::Result<void> OnTitleLaunch(rex::kernel::TitleRuntime& title) override {
     if (auto r = onechanz::ApplyLanguage(title); !r) return r;
+    if (auto done = onechanz::AddKnownShaders(title.GetGuestMemory(), REX_PATHS().cache_root.Get()); !done.empty())
+      REXLOG_INFO("{}", done);
     // After the language: the launcher gets the achievements' texts as the game shows them.
     StartAchievements(title.GetAchievementManager());
     // The mouse camera reads the mouse's motion, which needs the pointer held in the window. From here

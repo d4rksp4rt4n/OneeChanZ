@@ -37,9 +37,10 @@ class Options
     public int FsrSharp = 90, CasSharp;  // percent, each upscaler keeps its own
     public int Aa;                   // 0 off, 1 FXAA, 2 FXAA extreme
     public int Blur = 22;            // texture_lod_bias in tenths
+    public int Fov = 100;            // percent of the game's own
     public int Monitor;              // 0 or 1 the main one, then the others in Windows' order
     public bool MuteBack;            // no sound while another window is in front
-    public bool English = true, Mips = true, Vsync = true, Fullscreen = true, Spacing = true, Keyboard, Coop, Launcher = true;
+    public bool English = true, Mips = true, Vsync = true, Fullscreen = true, Spacing = true, Keyboard, Coop, Launcher = true, SkipIntro;
     public Controls Controls = new Controls();
 }
 
@@ -704,6 +705,8 @@ class Setup
         o.Keyboard = Get(lines, "hid", "mnk_mode") == "true";
         o.Coop = Get(lines, "hid", "mnk_own_user") == "true";
         o.Launcher = Get(lines, "onechanz", "show_launcher") != "false";
+        o.SkipIntro = Get(lines, "onechanz", "skip_intro") == "true";
+        o.Fov = int.TryParse(Get(lines, "onechanz", "fov_scale"), out v) ? Math.Max(50, Math.Min(150, v)) : 100;
         o.Controls.Load(key => Get(lines, Section(key), key), o.Keyboard);
     }
     // Writes the options; returns an error message or null.
@@ -733,6 +736,8 @@ class Setup
             Set(lines, "onechanz", "english", o.English ? "true" : "false");
             Set(lines, "onechanz", "proportional_text", o.Spacing ? "true" : "false");
             Set(lines, "onechanz", "show_launcher", o.Launcher ? "true" : "false");
+            Set(lines, "onechanz", "skip_intro", o.SkipIntro ? "true" : "false");
+            Set(lines, "onechanz", "fov_scale", o.Fov.ToString());
             Set(lines, "hid", "mnk_mode", o.Keyboard ? "true" : "false");
             Set(lines, "hid", "mnk_own_user", o.Coop ? "true" : "false");
             o.Controls.Save((key, value) => Set(lines, Section(key), key, value));
