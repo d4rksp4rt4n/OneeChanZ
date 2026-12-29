@@ -270,8 +270,11 @@ changed.
   - `0014` adds `hid.pad_remap`, which swaps controller buttons, and lets Shift, Ctrl, Alt and the mouse wheel be used as keys.
     Holding one of the first three no longer stops the other keys. The stick dead zones work in every direction.
   - `0015` adds `hid.mnk_own_user`, which gives the keyboard and mouse a player of their own, with the controllers after it.
+  - `0016` leaves room at the end of the GPU upload pages, which some AMD drivers appear to read past: a likely cause of
+    "device hung" crashes. D3D12 only.
+  - `0017` adds `gpu.d3d12.dred` (on by default): when the graphics card is lost, the log says what it was doing.
 
-  Except `0002`, `0003`, `0009`, `0011`, `0012` and `0013`, they come from [OneeVorteX](https://github.com/d4rksp4rt4n/OneeVorteX), the port of
+  Except `0002`, `0003`, `0009`, `0011`, `0012`, `0013`, `0016` and `0017`, they come from [OneeVorteX](https://github.com/d4rksp4rt4n/OneeVorteX), the port of
   *Onechanbara: Bikini Samurai Squad*.
 
 - **`config/onechanz.toml`**: The default settings, including XInput first for controllers and all content licenses enabled,
